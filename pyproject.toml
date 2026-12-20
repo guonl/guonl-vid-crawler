@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vidc"
+version = "0.1.0"
+description = "Local video downloader with web UI and CLI"
+requires-python = ">=3.10"
+dependencies = [
+    "yt-dlp>=2024.1.1",
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.27",
+    "typer>=0.9",
+    "httpx>=0.26",
+    "tomli-w>=1.0",
+    "browser-cookie3>=0.19",
+    "imageio-ffmpeg>=0.4.9",
+]
+
+[project.urls]
+Repository = "https://github.com/guonl/guonl-vid-crawler"
+Issues = "https://github.com/guonl/guonl-vid-crawler/issues"
+
+[project.optional-dependencies]
+sniff = ["playwright>=1.40"]
+
+[project.scripts]
+vidc = "vidc.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["vidc*"]
+
+[tool.setuptools.package-data]
+"vidc.web" = ["*.html", "*.js", "*.css", "*.svg", "*.png", "*.ico"]
