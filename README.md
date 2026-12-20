@@ -1,0 +1,181 @@
+# vidc · 本地视频下载器
+
+粘贴链接即可下载。支持主流平台、国内站点、任意网页里的视频流和需要登录的内容；带批量队列、画质/字幕/格式控制，下载后按站点和作者自动归档。提供本地 Web 界面和等价的命令行。
+
+所有任务、索引、Cookie 都只保存在本机。
+
+![界面](docs/preview.png)
+
+点击媒体库的卡片即可在页面里直接播放，进度条可随意拖动（服务端支持 Range 请求，不会整段加载）。mp4 / webm / m4a / mp3 等格式由浏览器解码；mkv 等浏览器不支持的容器会提示改用系统播放器。
+
+![内置播放器](docs/player.png)
+
+## 功能
+
+- 链接解析预览：标题、封面、时长、可选清晰度，先看后下
+- 下载引擎：音视频分离流自动合并、断点续传、失败指数退避重试、限速、代理
+- 任务队列：SQLite 持久化，崩溃或重启后自动恢复；全局/单站点并发控制
+- 批量下载：多行链接、播放列表/合集自动展开、重复链接去重
+- 格式控制：最高画质 / 2160p / 1080p / 720p / 480p / 仅音频；mp4 / mkv / mp3 / m4a
+- 字幕：指定语言或全部，外挂下载
+- 自动整理：`站点/作者/日期_标题 [ID]` 目录模板，按 ID 去重，重名自动加序号
+- 媒体库：SQLite 索引、关键词搜索、站点下拉筛选、卡片 / 列表 / 文件夹 / 站点四种浏览方式、封面自动抓取或截帧并缓存、内置播放器在线播放（支持拖动进度）、定位到 Finder、删除到系统回收站、重建索引
+- 网页嗅探：无头浏览器捕获页面里的 m3u8 / mp4 流，解析失败的站点也能下载
+- Cookie 管理：从 Chrome / Edge / Safari / Firefox 读取，或直接粘贴；按站点自动匹配
+- 环境诊断：ffmpeg、ffprobe、Playwright、Cookie 读取、目录权限、端口
+- 界面主题：极简白 / 深空 / 暖砂 / 青屿 四套配色，左下角一键切换并记住选择
+- 内置使用手册：功能说明、画质参数、命令行速查、配置位置与常见问题，带目录导航
+
+## 安装
+
+需要 Python 3.10+。ffmpeg 会优先使用系统安装的版本，没有时自动使用 `imageio-ffmpeg` 附带的二进制。
+
+```bash
+cd guonl-vid-crawler
+python3 -m venv .venv
+.venv/bin/pip install -e .
+```
+
+可选：启用网页嗅探
+
+```bash
+.venv/bin/pip install playwright
+.venv/bin/python -m playwright install chromium
+```
+
+检查环境：
+
+```bash
+.venv/bin/vidc doctor
+```
+
+部署到服务器（systemd + Nginx + HTTPS + 安全加固）见 [docs/DEPLOY.md](docs/DEPLOY.md)。
+
+## 快速开始
+
+```bash
+# 启动 Web 界面（默认 http://127.0.0.1:8765）
+.venv/bin/vidc serve
+
+# 或者只用命令行
+.venv/bin/vidc add "https://www.bilibili.com/video/BV1xx411c7mD" -f 1080p
+.venv/bin/vidc list -w
+```
+
+CLI 发现后台服务未启动时会自动拉起，所有命令与网页共用同一个任务队列。
+
+## 命令
+
+```bash
+vidc serve [--port 8765] [--no-open]      # 启动 Web 界面
+vidc add <url>... [-f 1080p|best|720p|audio] [--audio] [--container mp4]
+         [--subs zh,en|all] [-o 目录] [--no-playlist]
+vidc info <url>                            # 只解析，不下载
+vidc list [-s 状态] [-w]                   # 任务列表，-w 实时刷新
+vidc pause|resume|retry|cancel <id>
+vidc rm <id> [--delete-file]
+vidc sniff <url> [--wait 8] [--header "Referer: https://..."]
+vidc lib search "关键词" [--site bilibili]
+vidc lib rebuild                           # 扫描下载目录重建索引
+vidc cookies import --site bilibili --from chrome
+vidc cookies import --site bilibili --cookie "SESSDATA=xxx; bili_jct=yyy"
+vidc cookies list
+vidc doctor
+vidc config list
+vidc config set download.concurrency 4
+```
+
+## 配置
+
+配置文件：`~/.config/vidc/config.toml`（可用 `VIDC_HOME` 环境变量改目录）。
+
+```toml
+[download]
+dir = "~/Downloads/vidc"
+template = "{site}/{uploader}/{upload_date}_{title} [{id}]"
+concurrency = 3            # 全局并发
+per_site_concurrency = 1   # 单站点并发，避免风控
+rate_limit = ""            # 如 "5M"
+retries = 3
+min_free_gb = 1
+
+[format]
+default = "1080p"
+container = "mp4"
+
+[network]
+proxy = ""                 # http:// 或 socks5://
+timeout = 30
+
+[tools]
+ffmpeg = ""                # 留空自动查找
+
+[cookies]
+dir = "~/.config/vidc/cookies"
+```
+
+命名模板变量：`{site}` `{uploader}` `{upload_date}` `{title}` `{id}` `{ext}` `{playlist_title}`。模板不含扩展名时自动追加。
+
+## 解析层
+
+按顺序尝试，命中即返回：
+
+1. **yt-dlp**：覆盖 YouTube、Bilibili 及上千站点，画质/字幕/播放列表开箱即用
+2. **站点适配器**：`vidc/resolve/adapters/` 下的插件。
+   - `douyin`：支持 `modal_id` 分享链接和视频页，用无头浏览器抓取签名流，下载后自动合并音视频（需 Playwright + ffmpeg）
+   - `ogvideo`：从任意网页的 Open Graph / HTML5 video 标签提取视频
+3. **网页嗅探**：前两步都失败时，用无头浏览器抓取 m3u8 / mp4 直链
+
+新增适配器只需在 `vidc/resolve/adapters/` 放一个模块：
+
+```python
+DOMAINS = ["example.com"]
+
+def resolve(url, config):
+    # 返回与 MediaInfo.to_dict() 相同结构的 dict，或 None
+    ...
+```
+
+## 登录内容
+
+1. 网页「设置 → Cookie 管理」或 `vidc cookies import`
+2. 从浏览器读取需要系统授权（macOS 会弹钥匙串访问），也可以直接粘贴 Cookie 字符串
+3. Cookie 按站点保存为 `~/.config/vidc/cookies/<site>.txt`，下载时自动匹配
+
+任务因权限失败会标记为「需登录」并提示，而不是静默失败。
+
+## 目录结构
+
+```
+vidc/
+  __main__.py        CLI
+  config.py          配置读写
+  db.py              SQLite
+  doctor.py          环境诊断
+  core/
+    tasks.py         任务状态机、调度、并发、重试
+    downloader.py    yt-dlp 封装、进度、暂停/续传
+    organizer.py     命名模板、归档、去重
+    library.py       媒体库索引与搜索
+    cookies.py       Cookie 导入与存储
+  resolve/
+    chain.py         解析链
+    ytdlp_engine.py  yt-dlp 解析
+    sniffer.py       Playwright 嗅探
+    adapters/        站点适配器
+  server/app.py      FastAPI + SSE
+  web/               前端页面
+```
+
+## 测试
+
+```bash
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+## 说明与边界
+
+- 仅用于个人备份和你有权访问的内容。
+- 不破解 DRM，不绕过付费墙；受 DRM 保护的内容会明确提示不支持。
+- 抖音、小红书等平台没有稳定公开接口，适配器可能随平台改动失效；失效时用「嗅探」兜底。
+- 高频请求可能触发平台风控，建议保持默认的单站点并发 1。
