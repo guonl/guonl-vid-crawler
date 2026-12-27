@@ -177,16 +177,38 @@ class Downloader:
         """Download separate video/audio URLs (Douyin web player) and merge them."""
         staging = Path(task["staging_dir"])
         ffmpeg = self._ffmpeg()
-        if not ffmpeg:
-            raise DownloadError("该视频需要 ffmpeg 合并音视频，请先安装 ffmpeg")
 
         headers = dict((task.get("meta") or {}).get("http_headers") or {})
+        variants = dash.get("variants") or []
+        if variants:
+            # The page reports every definition as its own complete mp4.
+            chosen = _select_variant(
+                variants, task.get("format_selector"), bool(task.get("audio_only"))
+            )
+            if chosen:
+                dash = {
+                    **dash,
+                    "video": chosen["url"],
+                    "height": chosen.get("height") or 0,
+                    "bitrate": chosen.get("bitrate") or 0,
+                }
         video_url = dash["video"]
         audio_url = dash.get("audio") or ""
         container = (task.get("container") or "mp4").lower()
         video_path = staging / "dash-video.mp4"
         audio_path = staging / "dash-audio.m4a"
         output_id = dash.get("id") or task["id"]
+
+        if dash.get("progressive"):
+            # Douyin web player serves each definition as one mp4 with audio.
+            if task.get("audio_only") and not ffmpeg:
+                raise DownloadError("提取音轨需要 ffmpeg，请先安装 ffmpeg 或在设置中配置路径")
+            return self._download_progressive(
+                task, dash, control, on_progress, on_stage, staging, ffmpeg or "", headers
+            )
+
+        if not ffmpeg:
+            raise DownloadError("该视频需要 ffmpeg 合并音视频，请先安装 ffmpeg")
 
         if task.get("audio_only") and audio_url:
             out = staging / f"{output_id}.{'m4a' if container in ('m4a', 'aac') else 'mp3'}"
@@ -276,6 +298,50 @@ class Downloader:
             "upload_date": "",
             "duration": task.get("duration") or 0,
         }
+
+    def _download_progressive(
+        self, task: dict, dash: dict, control: Control, on_progress, on_stage,
+        staging: Path, ffmpeg: str, headers: dict,
+    ) -> DownloadResult:
+        """Download a single mp4 (video + audio already muxed)."""
+        url = dash["video"]
+        output_id = dash.get("id") or task["id"]
+        container = (task.get("container") or "mp4").lower()
+        out = staging / f"{output_id}.mp4"
+        total = _probe_stream_size(url, headers)
+        last = {"t": time.time(), "b": 0.0}
+
+        def progress(done: int, hint: int) -> None:
+            total_all = total or hint
+            now = time.time()
+            if now - last["t"] < 0.4 and done < total_all:
+                return
+            speed = (done - last["b"]) / max(now - last["t"], 0.001)
+            last["t"], last["b"] = now, done
+            on_progress({
+                "downloaded_bytes": done,
+                "total_bytes": total_all,
+                "progress": round(min(done / total_all * 100, 99.9), 2) if total_all else 0,
+                "speed": speed,
+                "eta": int((total_all - done) / speed) if speed > 0 else 0,
+            })
+
+        _stream_to_file(url, out, headers, control, progress)
+        if task.get("audio_only"):
+            on_stage("MERGING")
+            audio_out = staging / f"{output_id}.{'m4a' if container in ('m4a', 'aac') else 'mp3'}"
+            args = [ffmpeg, "-y", "-v", "error", "-i", str(out), "-vn"]
+            args += ["-c:a", "copy"] if audio_out.suffix == ".m4a" else ["-c:a", "libmp3lame", "-q:a", "2"]
+            args.append(str(audio_out))
+            _run_ffmpeg(args)
+            _unlink(out)
+            return DownloadResult(
+                path=audio_out, info=self._dash_info(task, dash, audio_out),
+                size=audio_out.stat().st_size, warning="已从抖音视频中提取音轨",
+            )
+        return DownloadResult(
+            path=out, info=self._dash_info(task, dash, out), size=out.stat().st_size,
+        )
 
     # -------------------------------------------------------------- download
     def download(
@@ -392,6 +458,30 @@ class Downloader:
         return DownloadResult(
             path=path, info=info, size=size, warning="; ".join(warnings)
         )
+
+
+def _select_variant(
+    variants: list[dict], preset: str | None, audio_only: bool = False
+) -> dict | None:
+    """Pick the variant matching the requested height, else the closest lower one."""
+    items = [v for v in variants if isinstance(v, dict) and v.get("url")]
+    if not items:
+        return None
+    items.sort(
+        key=lambda v: (int(v.get("height") or 0), int(v.get("bitrate") or 0)),
+        reverse=True,
+    )
+    label = (preset or "").lower()
+    if audio_only or label in ("", "best", "highest", "audio"):
+        return items[0]
+    match = re.search(r"(\d{3,4})", label)
+    if not match:
+        return items[0]
+    target = int(match.group(1))
+    for item in items:
+        if int(item.get("height") or 0) <= target:
+            return item
+    return items[-1]
 
 
 def _probe_stream_size(url: str, headers: dict) -> int:

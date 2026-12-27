@@ -429,6 +429,8 @@ function updateTaskEl(el, task) {
   fill.className = `bar-fill ${kind}`;
 
   const parts = [];
+  const quality = qualityLabel(task.format_selector);
+  if (quality) parts.push(quality);
   if (task.status === "COMPLETED") {
     if (task.total_bytes) parts.push(fmtSize(task.total_bytes));
     if (task.duration) parts.push(fmtDuration(task.duration));
@@ -573,10 +575,81 @@ $("#btn-resolve").addEventListener("click", async () => {
   }
 });
 
+function qualityLabel(value) {
+  const label = String(value || "").toLowerCase();
+  if (!label) return "";
+  if (label === "audio") return "仅音频";
+  if (label === "best" || label === "highest") return "最高画质";
+  return label;
+}
+
+function effectiveHeight(value, heights) {
+  if (!heights.length) return 0;
+  const label = String(value || "").toLowerCase();
+  if (!label || label === "best" || label === "highest" || label === "audio") return heights[0];
+  const match = label.match(/(\d{3,4})/);
+  if (!match) return heights[0];
+  const target = Number(match[1]);
+  return heights.find((h) => h <= target) || heights[heights.length - 1];
+}
+
+function ensureQualityOptions(heights) {
+  const select = $("#opt-format");
+  $$("option.dynamic", select).forEach((opt) => opt.remove());
+  const audio = [...select.options].find((opt) => opt.value === "audio");
+  heights.forEach((h) => {
+    const value = `${h}p`;
+    if ([...select.options].some((opt) => opt.value === value)) return;
+    const opt = document.createElement("option");
+    opt.value = value;
+    opt.textContent = value;
+    opt.className = "dynamic";
+    select.insertBefore(opt, audio || null);
+  });
+}
+
+function syncQualityChips() {
+  const chips = $$("#preview .quality-chip");
+  if (!chips.length) return;
+  const heights = chips
+    .map((chip) => Number(chip.dataset.height))
+    .sort((a, b) => b - a);
+  const active = effectiveHeight($("#opt-format").value, heights);
+  chips.forEach((chip) => {
+    chip.classList.toggle("active", Number(chip.dataset.height) === active);
+  });
+}
+
+$("#opt-format").addEventListener("change", syncQualityChips);
+
+$("#preview").addEventListener("click", (event) => {
+  const chip = event.target.closest(".quality-chip");
+  if (!chip) return;
+  const select = $("#opt-format");
+  const value = chip.dataset.quality;
+  if ([...select.options].some((opt) => opt.value === value)) {
+    select.value = value;
+  }
+  syncQualityChips();
+});
+
 function renderPreview(info, total) {
   const formats = (info.formats || []).filter((f) => f.height);
-  const heights = [...new Set(formats.map((f) => f.height))].slice(0, 8);
-  const chips = heights.map((h) => `<span class="pill">${h}p</span>`).join("");
+  const sizes = new Map();
+  formats.forEach((f) => {
+    const size = Number(f.filesize) || 0;
+    sizes.set(f.height, Math.max(sizes.get(f.height) || 0, size));
+  });
+  const heights = [...new Set(formats.map((f) => f.height))]
+    .sort((a, b) => b - a)
+    .slice(0, 8);
+  ensureQualityOptions(heights);
+  const active = effectiveHeight($("#opt-format").value, heights);
+  const chips = heights.map((h) => {
+    const size = sizes.get(h) || 0;
+    const title = size ? `约 ${fmtSize(size)}` : "";
+    return `<button type="button" class="pill pill-btn quality-chip${h === active ? " active" : ""}" data-height="${h}" data-quality="${h}p" title="${title}">${h}p</button>`;
+  }).join("");
   const meta = [
     info.uploader || "",
     fmtDuration(info.duration),
@@ -597,6 +670,7 @@ function renderPreview(info, total) {
         <h3>${esc(info.title)}</h3>
         <div class="muted">${esc(meta)}</div>
         <div class="pill-row">${chips || `<span class="pill">默认画质</span>`}</div>
+        ${chips ? `<div class="preview-hint">点击清晰度标签可切换下载画质，按所选档位下载</div>` : ""}
         ${entries}
       </div>
     </div>`;

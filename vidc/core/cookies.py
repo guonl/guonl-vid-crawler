@@ -208,3 +208,27 @@ def _chmod600(path: Path) -> None:
         path.chmod(0o600)
     except OSError:
         pass
+
+
+def playwright_cookies(cookie_file: str) -> list[dict]:
+    """把 Netscape 格式的 Cookie 文件转成 Playwright add_cookies() 需要的结构。"""
+    try:
+        text = Path(cookie_file).read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return []
+    result = []
+    for cookie in _parse_netscape(text):
+        if not cookie["name"] or not cookie["domain"]:
+            continue
+        item = {
+            "name": cookie["name"],
+            "value": cookie["value"],
+            "domain": cookie["domain"],
+            "path": cookie["path"] or "/",
+            "secure": cookie["secure"].upper() == "TRUE",
+            "httpOnly": False,
+        }
+        if cookie["expires"]:
+            item["expires"] = cookie["expires"]
+        result.append(item)
+    return result

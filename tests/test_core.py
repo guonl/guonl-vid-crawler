@@ -5,9 +5,9 @@ import unittest
 from pathlib import Path
 
 from vidc.config import Config
-from vidc.core.cookies import _parse_netscape
+from vidc.core.cookies import _parse_netscape, playwright_cookies
 from vidc.core.downloader import (
-    _Logger, _recover_postprocessing, format_selector, normalize_subs,
+    _Logger, _recover_postprocessing, _select_variant, format_selector, normalize_subs,
 )
 from vidc.core.organizer import place, preview_path, render_relative
 from vidc.core.trash import _unique_path, move_to_trash
@@ -179,6 +179,22 @@ class CookieTests(unittest.TestCase):
         self.assertEqual(cookies[0]["domain"], ".bilibili.com")
 
 
+class PlaywrightCookieTests(unittest.TestCase):
+    def test_netscape_to_playwright(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "douyin.txt"
+            path.write_text(
+                "# Netscape HTTP Cookie File\n"
+                ".douyin.com\tTRUE\t/\tTRUE\t1800000000\tttwid\tvalue\n"
+            )
+            cookies = playwright_cookies(str(path))
+            self.assertEqual(len(cookies), 1)
+            self.assertEqual(cookies[0]["name"], "ttwid")
+            self.assertEqual(cookies[0]["domain"], ".douyin.com")
+            self.assertTrue(cookies[0]["secure"])
+            self.assertEqual(cookies[0]["expires"], 1800000000)
+
+
 class TrashTests(unittest.TestCase):
     def test_unique_name_when_name_taken(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -209,6 +225,58 @@ class TrashTests(unittest.TestCase):
             self.assertFalse(source.exists())
             self.assertTrue(target.exists())
             self.assertEqual(target.parent, home / ".Trash")
+
+
+class DouyinVariantTests(unittest.TestCase):
+    DETAIL = {
+        "video": {
+            "bit_rate": [
+                {
+                    "gear_name": "normal_1080_0", "bit_rate": 1777000, "is_h265": 0,
+                    "video_extra": '{"definition": "高清 1080P"}',
+                    "play_addr": {"width": 1920, "height": 1080, "data_size": 34757469,
+                                  "url_list": ["https://v.example/1080.mp4"]},
+                },
+                {
+                    "gear_name": "normal_720_0", "bit_rate": 1094000, "is_h265": 0,
+                    "video_extra": '{"definition": "高清 720P"}',
+                    "play_addr": {"width": 1280, "height": 720, "data_size": 21401224,
+                                  "url_list": ["https://v.example/720.mp4"]},
+                },
+                {
+                    "gear_name": "normal_540_0", "bit_rate": 999000, "is_h265": 0,
+                    "video_extra": '{"definition": "标清 540P"}',
+                    "play_addr": {"width": 1024, "height": 576, "data_size": 19550283,
+                                  "url_list": ["https://v.example/576.mp4"]},
+                },
+                {
+                    "gear_name": "lower_540_0", "bit_rate": 600000, "is_h265": 0,
+                    "video_extra": '{"definition": "标清 540P"}',
+                    "play_addr": {"width": 1024, "height": 576, "data_size": 13000000,
+                                  "url_list": ["https://v.example/576-low.mp4"]},
+                },
+            ]
+        }
+    }
+
+    def test_variants_dedupe_by_height_and_sort_desc(self):
+        from vidc.resolve.adapters.douyin import _variants_from_detail
+
+        variants = _variants_from_detail(self.DETAIL)
+        self.assertEqual([v["height"] for v in variants], [1080, 720, 576])
+        self.assertEqual(variants[2]["url"], "https://v.example/576.mp4")
+
+    def test_select_variant_follows_requested_height(self):
+        from vidc.resolve.adapters.douyin import _variants_from_detail
+
+        variants = _variants_from_detail(self.DETAIL)
+        self.assertEqual(_select_variant(variants, "1080p")["height"], 1080)
+        self.assertEqual(_select_variant(variants, "720p")["height"], 720)
+        self.assertEqual(_select_variant(variants, "480p")["height"], 576)
+        self.assertEqual(_select_variant(variants, "2160p")["height"], 1080)
+        self.assertEqual(_select_variant(variants, "best")["height"], 1080)
+        self.assertEqual(_select_variant(variants, "audio", True)["height"], 1080)
+        self.assertIsNone(_select_variant([], "1080p"))
 
 
 if __name__ == "__main__":

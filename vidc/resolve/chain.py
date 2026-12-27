@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from ..config import Config
+from ..core.cookies import CookieStore
 from . import adapters
 from .ytdlp_engine import ResolveError, resolve as resolve_ytdlp
 
@@ -38,5 +39,18 @@ def resolve_url(
         return result
 
     message = errors[0] if errors else "无法解析该链接"
-    message += "\n提示：可以切换到“嗅探”模式，从网页中直接抓取视频流。"
+    if "douyin.com" in url or "iesdouyin.com" in url:
+        # Douyin rejects anonymous requests with a verify page for many videos.
+        if CookieStore(config).file_for("douyin"):
+            message += (
+                "\n提示：已带上抖音 Cookie，但仍被站点拒绝，可能是 Cookie 过期或该视频仅限 App 内播放。"
+                "可以在「设置 → Cookie 管理」重新导入后再试，或改用“嗅探”。"
+            )
+        else:
+            message += (
+                "\n提示：抖音的很多视频只对有登录态的请求返回播放地址，"
+                "先在「设置 → Cookie 管理」导入抖音 Cookie 再重试；也可以改用“嗅探”。"
+            )
+    else:
+        message += "\n提示：可以切换到“嗅探”模式，从网页中直接抓取视频流。"
     raise ResolveError(message)

@@ -419,6 +419,14 @@ vidc doctor                                # 环境诊断</pre>
               <p>先确认链接能在浏览器里直接打开；再用「网页嗅探」兜底。部分平台会随版本更新改变接口，适配器失效时优先用嗅探。</p>
             </details>
             <details class="doc-faq">
+              <summary>抖音提示 Fresh cookies 或页面一直“视频数据加载中”？</summary>
+              <p>抖音对匿名请求的风控很严，不少视频只在有登录态时才返回播放地址。到「设置 → Cookie 管理」导入抖音 Cookie（从浏览器读取即可）后重试：程序会用这份 Cookie 打开无头浏览器抓取播放流。连续重试可能触发验证码，被拦时等几分钟再试，或改用「网页嗅探」。</p>
+            </details>
+            <details class="doc-faq">
+              <summary>抖音下载的画质怎么选？</summary>
+              <p>抖音页面提供多档清晰度（如 1080P / 720P / 540P）。解析时程序会从页面接口读取全部清晰度，在“画质”里选 <code>1080p</code>、<code>720p</code> 等即可下载对应档位；也可以直接点击解析预览里的清晰度标签切换，选中项会同步到“画质”。选“最高画质”取可用的最高档，所选档位不存在时自动降到最接近的较低档；任务卡片上会显示实际使用的画质。</p>
+            </details>
+            <details class="doc-faq">
               <summary>下载下来只有声音或只有画面？</summary>
               <p>多数高清源是音视频分离的，程序会自动合并，需要 ffmpeg。运行 <code>vidc doctor</code> 检查 ffmpeg 是否可用；容器选 <code>mp4</code> 或 <code>mkv</code> 会触发合并。</p>
             </details>

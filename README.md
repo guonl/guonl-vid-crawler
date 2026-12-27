@@ -122,7 +122,7 @@ dir = "~/.config/vidc/cookies"
 
 1. **yt-dlp**：覆盖 YouTube、Bilibili 及上千站点，画质/字幕/播放列表开箱即用
 2. **站点适配器**：`vidc/resolve/adapters/` 下的插件。
-   - `douyin`：支持 `modal_id` 分享链接和视频页，用无头浏览器抓取签名流，下载后自动合并音视频（需 Playwright + ffmpeg）
+   - `douyin`：支持 `modal_id` 分享链接和视频页，用无头浏览器抓取页面播放流；会读取页面接口里的全部清晰度（1080P / 720P / 540P …），按所选画质下载对应的完整 mp4，旧视频的分离音视频流自动合并（需 Playwright + ffmpeg）
    - `ogvideo`：从任意网页的 Open Graph / HTML5 video 标签提取视频
 3. **网页嗅探**：前两步都失败时，用无头浏览器抓取 m3u8 / mp4 直链
 
