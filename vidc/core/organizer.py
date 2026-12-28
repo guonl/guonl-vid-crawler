@@ -5,13 +5,16 @@ from pathlib import Path
 
 from ..config import Config
 from ..util import (
-    MEDIA_EXTS, SIDECAR_EXTS, fmt_upload_date, sanitize_component, unique_path,
+    AUDIO_EXTS, MEDIA_EXTS, SIDECAR_EXTS, fmt_upload_date, sanitize_component, unique_path,
 )
 
 SITE_ALIASES = {
     "youtube": "YouTube",
     "bilibili": "Bilibili",
     "douyin": "Douyin",
+    "netease": "NeteaseMusic",
+    "neteasemusic": "NeteaseMusic",
+    "qqmusic": "QQMusic",
     "kuaishou": "Kuaishou",
     "xiaohongshu": "Xiaohongshu",
     "weibo": "Weibo",
@@ -73,24 +76,42 @@ class _SafeDict(dict):
         return ""
 
 
+def is_audio_ext(ext: str) -> bool:
+    return f".{str(ext or '').lstrip('.').lower()}" in AUDIO_EXTS
+
+
+def _targets(config: Config, ext: str, output_dir: str = "") -> tuple[Path, str]:
+    """Audio goes to the music directory/template, video to the video ones."""
+    if output_dir:
+        base = Path(output_dir).expanduser()
+    elif is_audio_ext(ext):
+        base = config.music_dir
+    else:
+        base = config.download_dir
+    template = config.music_template if is_audio_ext(ext) else config.template
+    return base, template
+
+
 def preview_path(info: dict, config: Config, ext: str = "mp4") -> str:
-    rel = render_relative(info, config.template, ext)
+    base, template = _targets(config, ext)
+    rel = render_relative(info, template, ext)
     if rel.suffix.lower() != f".{ext.lstrip('.')}":
         rel = rel.with_name(f"{rel.name}.{ext.lstrip('.')}")
-    return str(config.download_dir / rel)
+    return str(base / rel)
 
 
 def place(staged: Path, info: dict, config: Config, output_dir: str = "") -> tuple[Path, bool]:
     """Move a fully downloaded file into the organized library.
 
+    Audio files go to the music directory, video files to the video directory.
     Returns (final_path, duplicate).
     """
     ext = staged.suffix.lstrip(".").lower() or "mp4"
-    rel = render_relative(info, config.template, ext)
+    base_dir, template = _targets(config, ext, output_dir)
+    rel = render_relative(info, template, ext)
     if rel.suffix.lower() != f".{ext}":
         rel = rel.with_name(f"{rel.name}.{ext}")
 
-    base_dir = Path(output_dir).expanduser() if output_dir else config.download_dir
     dest_dir = base_dir / rel.parent
     dest_dir.mkdir(parents=True, exist_ok=True)
     target = dest_dir / rel.name

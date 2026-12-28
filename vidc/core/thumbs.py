@@ -26,6 +26,8 @@ _UA = (
 
 _REFERERS = {
     "bilibili": "https://www.bilibili.com/",
+    "netease": "https://music.163.com/",
+    "qqmusic": "https://y.qq.com/",
     "youtube": "https://www.youtube.com/",
     "douyin": "https://www.douyin.com/",
     "xiaohongshu": "https://www.xiaohongshu.com/",

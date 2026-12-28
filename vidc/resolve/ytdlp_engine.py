@@ -18,6 +18,8 @@ DOMAIN_SITE = {
     "b23.tv": "bilibili",
     "douyin.com": "douyin",
     "iesdouyin.com": "douyin",
+    "music.163.com": "netease",
+    "y.qq.com": "qqmusic",
     "kuaishou.com": "kuaishou",
     "xiaohongshu.com": "xiaohongshu",
     "weibo.com": "weibo",

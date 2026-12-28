@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>vidc · 视频下载器</title>
+<title>vidc · 视频与音乐下载器</title>
 <meta name="theme-color" content="#f3f5f9">
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <link rel="icon" type="image/png" sizes="64x64" href="/static/favicon.png">
@@ -34,7 +34,7 @@
       <div class="logo">v</div>
       <div class="brand-text">
         <strong>vidc</strong>
-        <small>本地视频下载器</small>
+        <small>本地视频音乐下载器</small>
       </div>
     </div>
     <div class="appbar-main">
@@ -88,8 +88,11 @@
       <button class="nav-item" data-page="tasks" title="任务">
         <span class="ico"><svg viewBox="0 0 24 24"><line x1="9" y1="6" x2="20" y2="6"></line><line x1="9" y1="12" x2="20" y2="12"></line><line x1="9" y1="18" x2="20" y2="18"></line><circle cx="4.5" cy="6" r="0.9"></circle><circle cx="4.5" cy="12" r="0.9"></circle><circle cx="4.5" cy="18" r="0.9"></circle></svg></span><span class="nav-label">任务</span><span id="nav-queue" class="badge">0</span>
       </button>
-      <button class="nav-item" data-page="library" title="媒体库">
-        <span class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect></svg></span><span class="nav-label">媒体库</span>
+      <button class="nav-item" data-page="library" title="视频库">
+        <span class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect></svg></span><span class="nav-label">视频库</span>
+      </button>
+      <button class="nav-item" data-page="music" title="音乐库">
+        <span class="ico"><svg viewBox="0 0 24 24"><path d="M9 17.5V6l10-2v11.5"></path><circle cx="6.5" cy="17.5" r="2.5"></circle><circle cx="16.5" cy="15.5" r="2.5"></circle></svg></span><span class="nav-label">音乐库</span>
       </button>
       <button class="nav-item" data-page="sniff" title="嗅探">
         <span class="ico"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"></circle><line x1="20" y1="20" x2="16" y2="16"></line></svg></span><span class="nav-label">嗅探</span>
@@ -104,7 +107,8 @@
     <div class="side-stats">
       <div><span>下载中</span><strong id="stat-active">0</strong></div>
       <div><span>排队</span><strong id="stat-queued">0</strong></div>
-      <div><span>媒体库</span><strong id="stat-library">0</strong></div>
+      <div><span>视频库</span><strong id="stat-library">0</strong></div>
+      <div><span>音乐库</span><strong id="stat-music">0</strong></div>
     </div>
   </aside>
 
@@ -118,66 +122,113 @@
 
     <!-- 新建下载 -->
     <section id="page-new" class="page active">
-      <div class="panel">
-        <textarea id="urls" spellcheck="false"
-          placeholder="每行一个链接，支持 YouTube、Bilibili、抖音、快手、小红书、微博、播放列表……&#10;&#10;https://www.bilibili.com/video/BV…"></textarea>
-        <div class="row">
-          <button id="btn-resolve" class="btn ghost">解析预览</button>
-          <button id="btn-add" class="btn primary">加入下载队列</button>
-          <span id="add-hint" class="hint"></span>
+      <div class="download-head">
+        <div class="download-tabs segmented" id="download-kind" role="tablist" aria-label="下载类型">
+          <button type="button" class="active" data-kind="video" role="tab" aria-selected="true">视频下载</button>
+          <button type="button" data-kind="music" role="tab" aria-selected="false">音乐下载</button>
         </div>
+        <p id="download-desc" class="download-desc"></p>
       </div>
 
-      <div class="panel options">
-        <label class="field">
-          <span>画质</span>
-          <select id="opt-format">
-            <option value="best">最高画质</option>
-            <option value="2160p">2160p / 4K</option>
-            <option value="1080p" selected>1080p</option>
-            <option value="720p">720p</option>
-            <option value="480p">480p</option>
-            <option value="audio">仅音频</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>容器</span>
-          <select id="opt-container">
-            <option value="mp4">mp4</option>
-            <option value="mkv">mkv</option>
-            <option value="mp3">mp3</option>
-            <option value="m4a">m4a</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>字幕</span>
-          <input id="opt-subs" placeholder="zh,en 或 all（留空不下）">
-        </label>
-        <label class="field">
-          <span>保存目录</span>
-          <input id="opt-dir" placeholder="使用默认目录">
-        </label>
-        <label class="check">
-          <input type="checkbox" id="opt-audio"> 仅下载音频
-        </label>
-        <label class="check">
-          <input type="checkbox" id="opt-expand" checked> 展开播放列表
-        </label>
+      <div id="download-video" class="download-pane">
+        <div class="panel">
+          <textarea id="urls" spellcheck="false"
+            placeholder="每行一个视频链接，支持 YouTube、Bilibili、抖音、快手、小红书、微博、播放列表……&#10;&#10;https://www.bilibili.com/video/BV…"></textarea>
+          <div class="row">
+            <button id="btn-resolve" class="btn ghost">解析预览</button>
+            <button id="btn-add" class="btn primary">加入视频下载队列</button>
+            <span id="add-hint" class="hint"></span>
+          </div>
+        </div>
+
+        <div class="panel options">
+          <label class="field">
+            <span>画质</span>
+            <select id="opt-format">
+              <option value="best">最高画质</option>
+              <option value="2160p">2160p / 4K</option>
+              <option value="1080p" selected>1080p</option>
+              <option value="720p">720p</option>
+              <option value="480p">480p</option>
+              <option value="audio">仅音频</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>容器</span>
+            <select id="opt-container">
+              <option value="mp4">mp4</option>
+              <option value="mkv">mkv</option>
+              <option value="mp3">mp3</option>
+              <option value="m4a">m4a</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>字幕</span>
+            <input id="opt-subs" placeholder="zh,en 或 all（留空不下）">
+          </label>
+          <label class="field">
+            <span>保存目录</span>
+            <input id="opt-dir" placeholder="使用默认视频目录">
+          </label>
+          <label class="check">
+            <input type="checkbox" id="opt-audio"> 仅下载音频
+          </label>
+          <label class="check">
+            <input type="checkbox" id="opt-expand" checked> 展开播放列表
+          </label>
+        </div>
+
+        <div id="preview" class="preview"></div>
       </div>
 
-      <div id="preview" class="preview"></div>
+      <div id="download-music" class="download-pane hidden">
+        <div class="panel">
+          <textarea id="music-urls" spellcheck="false"
+            placeholder="每行一个音乐链接，支持网易云音乐、QQ 音乐单曲……&#10;&#10;https://music.163.com/#/song?id=1417849873&#10;https://y.qq.com/n/ryqq_v2/songDetail/001HNiTl2PL9SL"></textarea>
+          <div class="row">
+            <button id="btn-music-resolve" class="btn ghost">解析预览</button>
+            <button id="btn-music-add" class="btn primary">加入音乐下载队列</button>
+            <span id="music-add-hint" class="hint"></span>
+          </div>
+        </div>
+
+        <div class="panel options">
+          <label class="field">
+            <span>音质</span>
+            <select id="music-quality">
+              <option value="lossless" selected>最高音质（优先无损 FLAC）</option>
+              <option value="exhigh">320k MP3</option>
+              <option value="higher">192k（MP3 / OGG）</option>
+              <option value="standard">128k MP3</option>
+            </select>
+          </label>
+          <div class="field">
+            <span>保存位置</span>
+            <div id="music-dir-hint" class="field-note">音乐单独保存到音乐目录，按来源和歌手归档</div>
+          </div>
+        </div>
+
+        <div id="music-preview" class="preview"></div>
+      </div>
     </section>
 
     <!-- 任务 -->
     <section id="page-tasks" class="page">
-      <div class="toolbar">
-        <div class="segmented" id="task-filters">
-          <button class="active" data-filter="">全部</button>
-          <button data-filter="ACTIVE">进行中</button>
-          <button data-filter="QUEUED">排队</button>
-          <button data-filter="COMPLETED">已完成</button>
-          <button data-filter="FAILED">失败</button>
-          <button data-filter="PAUSED">暂停</button>
+      <div class="toolbar tasks-toolbar">
+        <div class="task-controls">
+          <div class="segmented" id="task-kinds" aria-label="任务类型">
+            <button class="active" data-kind="video">视频任务 <span class="seg-count" id="count-task-video">0</span></button>
+            <button data-kind="music">音乐任务 <span class="seg-count" id="count-task-music">0</span></button>
+            <button data-kind="">全部 <span class="seg-count" id="count-task-all">0</span></button>
+          </div>
+          <div class="segmented" id="task-filters">
+            <button class="active" data-filter="">全部状态</button>
+            <button data-filter="ACTIVE">进行中</button>
+            <button data-filter="QUEUED">排队</button>
+            <button data-filter="COMPLETED">已完成</button>
+            <button data-filter="FAILED">失败</button>
+            <button data-filter="PAUSED">暂停</button>
+          </div>
         </div>
         <div class="tool-actions">
           <button class="btn small ghost" data-bulk="pause_all">全部暂停</button>
@@ -187,11 +238,11 @@
         </div>
       </div>
       <div id="task-list" class="task-list">
-        <div class="empty">还没有任务，去“新建下载”粘贴链接吧。</div>
+        <div class="empty">还没有视频任务，去“新建下载 → 视频下载”粘贴链接吧。</div>
       </div>
     </section>
 
-    <!-- 媒体库 -->
+    <!-- 视频库 -->
     <section id="page-library" class="page">
       <div class="toolbar">
         <div class="search">
@@ -211,7 +262,85 @@
         </div>
       </div>
       <div id="library-grid" class="library-grid">
-        <div class="empty">媒体库是空的。</div>
+        <div class="empty">视频库是空的。</div>
+      </div>
+    </section>
+
+    <!-- 音乐 -->
+    <section id="page-music" class="page">
+      <div class="music-layout">
+        <div class="music-main">
+          <div class="toolbar music-toolbar">
+            <div class="search">
+              <input id="music-search" placeholder="搜索歌曲、歌手或专辑…">
+              <select id="music-source" class="site-select" aria-label="按音乐来源筛选">
+                <option value="">全部来源</option>
+              </select>
+            </div>
+            <div class="tool-actions">
+              <button id="btn-music-playall" class="btn small ghost">播放全部</button>
+              <button id="btn-music-rebuild" class="btn small ghost">重建索引</button>
+            </div>
+          </div>
+          <div id="music-list" class="music-list">
+            <div class="empty">音乐库是空的。去「新建下载」粘贴歌曲链接，下载后会自动出现在这里。</div>
+          </div>
+        </div>
+
+        <aside id="music-player" class="music-player" aria-label="音乐播放器">
+          <div class="mp-top">
+            <div class="mp-cover">
+              <img id="mp-cover" alt="" class="hidden">
+              <span class="mp-cover-fallback" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M9 17.5V6l10-2v11.5"></path><circle cx="6.5" cy="17.5" r="2.5"></circle><circle cx="16.5" cy="15.5" r="2.5"></circle></svg>
+              </span>
+            </div>
+            <div class="mp-meta">
+              <div class="mp-head">
+                <strong id="mp-title">未在播放</strong>
+                <span id="mp-artist" class="muted">从左侧列表选择一首歌</span>
+              </div>
+              <div class="mp-tags">
+                <span id="mp-source" class="pill hidden"></span>
+                <span id="mp-format" class="pill hidden"></span>
+              </div>
+            </div>
+          </div>
+          <div class="mp-progress">
+            <input id="mp-seek" class="mp-range" type="range" min="0" max="1000" step="1" value="0" aria-label="播放进度" disabled>
+            <div class="mp-times"><span id="mp-current">0:00</span><span id="mp-duration">0:00</span></div>
+          </div>
+          <div class="mp-transport">
+            <div class="mp-volume">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"></path><path d="M15.5 9a4.5 4.5 0 0 1 0 6"></path></svg>
+              <input id="mp-volume" class="mp-range" type="range" min="0" max="100" step="1" value="90" aria-label="音量">
+            </div>
+            <div class="mp-controls">
+              <button id="mp-prev" class="mp-btn" type="button" title="上一首" aria-label="上一首" disabled>
+                <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6z"></path><path d="M18 6.5v11L9.5 12z"></path></svg>
+              </button>
+              <button id="mp-toggle" class="mp-btn mp-play" type="button" title="播放" aria-label="播放" disabled>
+                <svg class="ico-play" viewBox="0 0 24 24"><path d="M8.5 5.8v12.4L19 12z"></path></svg>
+                <svg class="ico-pause hidden" viewBox="0 0 24 24"><path d="M8 5.5h3v13H8z"></path><path d="M13 5.5h3v13h-3z"></path></svg>
+              </button>
+              <button id="mp-next" class="mp-btn" type="button" title="下一首" aria-label="下一首" disabled>
+                <svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2z"></path><path d="M6 6.5v11L14.5 12z"></path></svg>
+              </button>
+            </div>
+            <div class="mp-extra">
+              <button id="mp-open" class="mp-icon-btn" type="button" title="用系统播放器打开" aria-label="用系统播放器打开" disabled>
+                <svg viewBox="0 0 24 24"><path d="M14 5h5v5"></path><path d="M19 5l-8 8"></path><path d="M10 6H7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3"></path></svg>
+              </button>
+            </div>
+          </div>
+          <div class="mp-lyrics-panel">
+            <div class="mp-lyrics-label">歌词</div>
+            <div id="mp-lyrics" class="mp-lyrics">
+              <div class="mp-lyrics-empty">暂无歌词</div>
+            </div>
+          </div>
+          <audio id="music-audio" preload="metadata"></audio>
+        </aside>
       </div>
     </section>
 
@@ -252,10 +381,10 @@
 
         <div class="panel wide">
           <h2>Cookie 管理</h2>
-          <p class="panel-desc">登录后才能看的视频需要对应站点的 Cookie。导入后按站点自动匹配。</p>
+          <p class="panel-desc">登录后才能看的视频、会员歌曲需要对应站点的 Cookie。导入后按站点自动匹配：网易云音乐填 <code>netease</code>，QQ 音乐填 <code>qqmusic</code>（包含 <code>uin</code>、<code>qqmusic_key</code>）。</p>
           <div id="cookie-list" class="cookie-list"></div>
           <div class="cookie-form">
-            <input id="cookie-site" placeholder="站点，如 bilibili">
+            <input id="cookie-site" placeholder="站点，如 bilibili、netease、qqmusic">
             <select id="cookie-browser">
               <option value="">粘贴 Cookie</option>
               <option value="chrome">从 Chrome 读取</option>
@@ -286,7 +415,8 @@
           <a href="#m-start">快速开始</a>
           <a href="#m-quality">画质与格式</a>
           <a href="#m-tasks">任务与队列</a>
-          <a href="#m-library">媒体库</a>
+          <a href="#m-library">视频库</a>
+          <a href="#m-music">音乐库与歌词</a>
           <a href="#m-player">内置播放器</a>
           <a href="#m-sniff">网页嗅探</a>
           <a href="#m-login">登录与 Cookie</a>
@@ -298,11 +428,11 @@
         <div class="manual-body">
           <section id="m-start" class="doc-block">
             <h2>快速开始</h2>
-            <p>整个流程只有三步：粘贴链接、确认参数、加入队列。下载完成后文件会按站点和作者自动归档，并出现在媒体库里。</p>
+            <p>「新建下载」分为「视频下载」和「音乐下载」两个页签，各自有独立的输入框、预览和参数。下载完成后视频进入「视频库」，音乐进入「音乐库」，两边不会混在一起。</p>
             <ol class="doc-steps">
-              <li><strong>粘贴链接</strong>：在「新建下载」里一行一个链接，支持主流平台、国内站点和播放列表页面。</li>
-              <li><strong>解析预览</strong>：先点“解析预览”，确认标题、时长和可选清晰度；解析失败时直接看失败原因。</li>
-              <li><strong>加入下载队列</strong>：选好画质、容器、字幕和保存目录后提交，剩下的交给后台队列，关掉页面也会继续下载。</li>
+              <li><strong>选择类型</strong>：顶部选「视频下载」或「音乐下载」；如果在错误的页签粘贴链接并解析，会自动切换到对应页签。</li>
+              <li><strong>粘贴链接并解析预览</strong>：一行一个链接。先点“解析预览”，确认标题、时长和可选清晰度 / 音质；解析失败时直接看失败原因。</li>
+              <li><strong>加入队列</strong>：选好参数后提交，剩下的交给后台队列，关掉页面也会继续下载。</li>
             </ol>
             <p class="doc-note">重复的链接会自动去重；同一批里混有播放列表时，勾选“展开播放列表”会把它拆成多个任务。</p>
           </section>
@@ -320,16 +450,17 @@
               </tbody>
             </table>
             <p><strong>容器</strong>：<code>mp4</code> 兼容性最好，网页、手机、电视都能播；<code>mkv</code> 适合要保留多音轨或内封字幕的场景（浏览器一般不能直接播放）；<code>mp3</code> 是转码后的纯音频；<code>m4a</code> 是原样打包 AAC 音轨，体积更小。</p>
+            <p><strong>音乐</strong>：在「音乐下载」页签粘贴歌曲链接并解析，会列出账号可用的音质（无损 FLAC / 320k MP3 / 192k MP3 / 128k MP3），点击音质标签或改“音质”下拉即可切换，默认选最高可用音质（优先无损）；下载保留源格式（FLAC 或 MP3）。音乐文件单独保存到音乐目录，不会和视频混在一起，并会连同歌词一起下载，详见「音乐库与歌词」。</p>
             <p><strong>字幕</strong>：填语言代码，如 <code>zh,en</code>；填 <code>all</code> 下载全部；留空则不下字幕。字幕以外挂文件的形式保存在视频旁边。</p>
           </section>
 
           <section id="m-tasks" class="doc-block">
             <h2>任务与队列</h2>
-            <p>任务列表每一行左侧有一条状态色条，鼠标移上去可以看到具体进度、速度和剩余时间。</p>
+            <p>任务页顶部按类型分为「视频任务」「音乐任务」「全部」，可以再叠加状态筛选。每行左侧有一条状态色条，标题旁会标注类型和来源站点，鼠标移上去可以看到具体进度、速度和剩余时间。</p>
             <ul class="doc-list">
               <li><strong>排队中 / 下载中</strong>：受全局并发和单站点并发限制，单站点默认只跑一个，避免触发平台风控。</li>
               <li><strong>已暂停</strong>：手动暂停的任务不会自动恢复，点“继续”从断点接着下。</li>
-              <li><strong>已完成</strong>：文件已归档并写入媒体库索引。</li>
+              <li><strong>已完成</strong>：视频已归档到视频库，音乐已归档到音乐库。</li>
               <li><strong>失败</strong>：网络或源站问题会自动指数退避重试 3 次；仍失败可以手动“重试”。</li>
               <li><strong>需登录</strong>：需要该站点的 Cookie，去「设置 → Cookie 管理」导入后再重试。</li>
             </ul>
@@ -337,20 +468,32 @@
           </section>
 
           <section id="m-library" class="doc-block">
-            <h2>媒体库</h2>
-            <p>下载完成的内容会自动入库，也可以用工具栏的“重建索引”扫描下载目录，把之前手动放进去的视频一起纳入管理。</p>
+            <h2>视频库</h2>
+            <p>视频库只展示视频。下载完成的视频会自动入库，也可以用工具栏的“重建索引”扫描视频目录，把之前手动放进去的视频一起纳入管理。只下载音频的任务、网易云音乐等歌曲会归到「音乐库」。</p>
             <ul class="doc-list">
               <li><strong>搜索</strong>：按标题、作者、文件路径模糊匹配。</li>
               <li><strong>站点筛选</strong>：下拉选择站点，选项后面的数字是该站点下的文件数量。</li>
               <li><strong>展示方式</strong>：卡片看封面，列表看完整信息，文件夹按目录分组，站点按来源平台分组；选择会被记住。</li>
-              <li><strong>卡片操作</strong>：点卡片直接播放；“定位”在访达 / 资源管理器中选中文件；“移除”只删除索引记录，文件保留；“删除”把文件移到系统回收站并从媒体库移除，需要时可以还原。</li>
+              <li><strong>卡片操作</strong>：点卡片直接播放；“定位”在访达 / 资源管理器中选中文件；“移除”只删除索引记录，文件保留；“删除”把文件移到系统回收站并从视频库移除，需要时可以还原。</li>
             </ul>
             <p class="doc-note">标题带“文件缺失”标记说明文件被移动或删除了，可以用“移除”清掉这条过期记录。</p>
           </section>
 
+          <section id="m-music" class="doc-block">
+            <h2>音乐库与歌词</h2>
+            <p>音乐下载和视频下载完全分开：音频文件（网易云音乐 / QQ 音乐歌曲，以及在视频站点选择“仅音频”下载的音频）统一保存到独立的音乐目录，默认是 <code>~/Downloads/vidc-music</code>，按 <code>{site}/{uploader}/{upload_date}_{title} [{id}]</code> 归档；视频仍然保存到 <code>~/Downloads/vidc</code>。</p>
+            <ul class="doc-list">
+              <li><strong>来源区分</strong>：音乐按来源站点分文件夹（如 <code>NeteaseMusic</code>、<code>QQMusic</code>），列表里会显示来源标签（如“网易云音乐”“QQ 音乐”），也可以按来源筛选。</li>
+              <li><strong>歌词</strong>：解析和下载时自动获取歌词，保存为与音频同名的 <code>.lrc</code> 文件；有翻译歌词时另存为 <code>.tlyric.lrc</code>。播放器会读取并同步显示。已下载但没有歌词文件的歌曲，可以在播放器歌词区点击“获取歌词”重新抓取并保存。</li>
+              <li><strong>音乐库</strong>：左侧是音乐列表，支持搜索和按来源筛选；右侧是专用播放器，包含封面、歌名、歌手、来源与格式、进度条、上一首 / 播放暂停 / 下一首、音量、系统播放器打开，以及滚动高亮的同步歌词。</li>
+              <li><strong>列表操作</strong>：“定位”在访达 / 资源管理器中选中文件；“移除”只删索引；“删除”把音频移到系统回收站，同名歌词文件会一起移入，需要时可以还原。</li>
+            </ul>
+            <p class="doc-note">保存目录和命名模板可在「设置」页的 <code>download.music_dir</code>、<code>download.music_template</code> 修改。切换页面时音乐不会停止播放。</p>
+          </section>
+
           <section id="m-player" class="doc-block">
             <h2>内置播放器</h2>
-            <p>点击卡片或在任务里点“播放”，就地打开播放器，不需要下载完再找文件。服务端支持 Range 请求，进度条可以任意拖动，不会整段加载。</p>
+            <p>点击卡片或在任务里点“播放”，就地打开播放器，不需要下载完再找文件。服务端支持 Range 请求，进度条可以任意拖动，不会整段加载。音乐请优先使用「音乐库」的专用播放器。</p>
             <ul class="doc-list">
               <li>浏览器原生可解码的格式：<code>mp4</code>、<code>webm</code>、<code>m4a</code>、<code>mp3</code>、<code>wav</code> 等。</li>
               <li>竖屏视频会按比例完整显示，不会被裁切。</li>
@@ -389,7 +532,7 @@ vidc info &lt;url&gt;                            # 只解析，不下载
 vidc list [-w]                             # 任务列表，-w 实时刷新
 vidc pause|resume|retry|cancel &lt;id&gt;
 vidc lib search "关键词" [--site bilibili]
-vidc lib rebuild                           # 重建媒体库索引
+vidc lib rebuild                           # 重建视频库 / 音乐库索引
 vidc sniff &lt;url&gt; [--wait 8]
 vidc cookies import --site bilibili --from chrome
 vidc doctor                                # 环境诊断</pre>
@@ -403,13 +546,14 @@ vidc doctor                                # 环境诊断</pre>
               <thead><tr><th>内容</th><th>位置</th></tr></thead>
               <tbody>
                 <tr><td>配置文件</td><td><code>~/.config/vidc/config.toml</code></td></tr>
-                <tr><td>任务与媒体库索引</td><td><code>~/.config/vidc/vidc.db</code></td></tr>
+                <tr><td>任务与视频库 / 音乐库索引</td><td><code>~/.config/vidc/vidc.db</code></td></tr>
                 <tr><td>Cookie</td><td><code>~/.config/vidc/cookies/&lt;站点&gt;.txt</code></td></tr>
-                <tr><td>默认下载目录</td><td><code>~/Downloads/vidc</code></td></tr>
+                <tr><td>视频保存目录</td><td><code>~/Downloads/vidc</code></td></tr>
+                <tr><td>音乐保存目录</td><td><code>~/Downloads/vidc-music</code></td></tr>
                 <tr><td>目录模板</td><td><code>{site}/{uploader}/{upload_date}_{title} [{id}]</code></td></tr>
               </tbody>
             </table>
-            <p>常用配置项：<code>download.concurrency</code>（全局并发）、<code>download.per_site_concurrency</code>（单站点并发，默认 1）、<code>download.rate_limit</code>（如 <code>5M</code>）、<code>network.proxy</code>（如 <code>http://127.0.0.1:7890</code>）。也可以在「设置」页直接修改。</p>
+            <p>常用配置项：<code>download.dir</code>（视频目录）、<code>download.music_dir</code>（音乐目录）、<code>download.music_template</code>（音乐命名模板）、<code>download.concurrency</code>（全局并发）、<code>download.per_site_concurrency</code>（单站点并发，默认 1）、<code>download.rate_limit</code>（如 <code>5M</code>）、<code>network.proxy</code>（如 <code>http://127.0.0.1:7890</code>）。也可以在「设置」页直接修改。</p>
           </section>
 
           <section id="m-faq" class="doc-block">
@@ -417,6 +561,18 @@ vidc doctor                                # 环境诊断</pre>
             <details class="doc-faq">
               <summary>解析失败怎么办？</summary>
               <p>先确认链接能在浏览器里直接打开；再用「网页嗅探」兜底。部分平台会随版本更新改变接口，适配器失效时优先用嗅探。</p>
+            </details>
+            <details class="doc-faq">
+              <summary>网易云音乐怎么下载？提示没有播放地址或只有试听？</summary>
+              <p>目前支持网易云音乐单曲链接（<code>music.163.com/#/song?id=…</code>）。完整歌曲需要登录 Cookie：在浏览器登录网易云音乐后，到「设置 → Cookie 管理」，站点填 <code>netease</code>，粘贴包含 <code>MUSIC_U</code> 的 Cookie（或从浏览器读取）。解析时会列出账号可用的音质，点击预览里的音质标签即可切换。如果只拿到试听片段，程序会停止下载并说明当前账号没有完整播放权限。</p>
+            </details>
+            <details class="doc-faq">
+              <summary>QQ 音乐怎么下载？为什么没有无损 / 320k？</summary>
+              <p>支持 QQ 音乐单曲链接，包括新版 <code>y.qq.com/n/ryqq_v2/songDetail/…</code> 和旧版 <code>/n/ryqq/songDetail/…</code>（也可以直接粘贴带 <code>songmid=</code> 的播放链接）。未登录一般能拿到 192k OGG、128k MP3 或 AAC；320k MP3、FLAC / APE 需要会员账号：到「设置 → Cookie 管理」，站点填 <code>qqmusic</code>，粘贴包含 <code>uin</code> 和 <code>qqmusic_key</code> 的 Cookie（或从浏览器读取）。如果接口没有返回可播放地址，程序会停止并提示账号没有播放权限。歌曲页里的播放器链接（<code>/n/ryqq_v2/player</code>）不带歌曲 ID，请粘贴歌曲详情页链接。</p>
+            </details>
+            <details class="doc-faq">
+              <summary>下载的音乐文件在哪里？歌词没显示怎么办？</summary>
+              <p>音乐单独保存在音乐目录 <code>~/Downloads/vidc-music</code>，和视频目录 <code>~/Downloads/vidc</code> 分开；文件夹第一层是来源站点。歌词随音频保存为同名 <code>.lrc</code>（有翻译时另存 <code>.tlyric.lrc</code>），在「音乐库」播放时自动加载并同步高亮；没有歌词的歌曲可以点歌词区的“获取歌词”重新抓取，没有歌词的纯音频会显示“暂无歌词”。也可以点“重建索引”把手动放进音乐目录的歌曲扫描进来。</p>
             </details>
             <details class="doc-faq">
               <summary>抖音提示 Fresh cookies 或页面一直“视频数据加载中”？</summary>
@@ -439,7 +595,7 @@ vidc doctor                                # 环境诊断</pre>
               <p>默认单站点并发为 1，这是为了降低风控概率。可以在设置里调大 <code>per_site_concurrency</code>，或配置代理 <code>network.proxy</code>。设置 <code>rate_limit</code> 会主动限速，确认没有误填。</p>
             </details>
             <details class="doc-faq">
-              <summary>媒体库里显示“文件缺失”？</summary>
+              <summary>视频库 / 音乐库里显示“文件缺失”？</summary>
               <p>文件被移动或删除了。把文件放回原路径后点“重建索引”，或直接“移除”这条记录。</p>
             </details>
             <details class="doc-faq">

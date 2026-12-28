@@ -97,6 +97,23 @@ def run_checks(config: Config) -> list[dict]:
         "hint": "目录不可写，请在设置中更换下载目录",
     })
 
+    music_dir = config.music_dir
+    music_writable = False
+    try:
+        music_dir.mkdir(parents=True, exist_ok=True)
+        probe = music_dir / ".vidc_write_test"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+        music_writable = True
+    except OSError:
+        music_writable = False
+    checks.append({
+        "name": "音乐目录",
+        "ok": music_writable,
+        "detail": str(music_dir),
+        "hint": "目录不可写，请在设置中更换音乐目录",
+    })
+
     host, port = config.server_host, config.server_port
     port_free = True
     try:

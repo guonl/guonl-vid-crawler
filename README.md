@@ -1,12 +1,14 @@
-# vidc · 本地视频下载器
+# vidc · 本地视频与音乐下载器
 
-粘贴链接即可下载。支持主流平台、国内站点、任意网页里的视频流和需要登录的内容；带批量队列、画质/字幕/格式控制，下载后按站点和作者自动归档。提供本地 Web 界面和等价的命令行。
+粘贴链接即可下载。支持主流平台、国内站点、网易云音乐、任意网页里的视频流和需要登录的内容；带批量队列、画质/字幕/格式控制，视频和音乐分开保存、按站点和作者自动归档。提供本地 Web 界面和等价的命令行。
 
 所有任务、索引、Cookie 都只保存在本机。
 
 ![界面](docs/preview.png)
 
-点击媒体库的卡片即可在页面里直接播放，进度条可随意拖动（服务端支持 Range 请求，不会整段加载）。mp4 / webm / m4a / mp3 等格式由浏览器解码；mkv 等浏览器不支持的容器会提示改用系统播放器。
+点击视频库的卡片即可在页面里直接播放，进度条可随意拖动（服务端支持 Range 请求，不会整段加载）。mp4 / webm / m4a / mp3 等格式由浏览器解码；mkv 等浏览器不支持的容器会提示改用系统播放器。
+
+音乐有独立的「音乐」页和专用播放器：封面、进度条、上一首 / 下一首、音量、同步歌词（有翻译时一并显示），音乐按来源站点分组并可筛选。
 
 ![内置播放器](docs/player.png)
 
@@ -14,12 +16,15 @@
 
 - 链接解析预览：标题、封面、时长、可选清晰度，先看后下
 - 下载引擎：音视频分离流自动合并、断点续传、失败指数退避重试、限速、代理
-- 任务队列：SQLite 持久化，崩溃或重启后自动恢复；全局/单站点并发控制
+- 任务队列：SQLite 持久化，崩溃或重启后自动恢复；全局/单站点并发控制；任务页按视频任务 / 音乐任务分类筛选
+- 新建下载分区：分为「视频下载」和「音乐下载」两个页签，各自配置参数；贴错页签解析时会自动切换
 - 批量下载：多行链接、播放列表/合集自动展开、重复链接去重
 - 格式控制：最高画质 / 2160p / 1080p / 720p / 480p / 仅音频；mp4 / mkv / mp3 / m4a
+- 音乐下载：网易云音乐、QQ 音乐单曲，登录 Cookie 下可选平台支持的最高音质（无损 FLAC / APE、320k、192k、128k），保留源格式并按歌手归档；音乐与视频分开保存（默认 `~/Downloads/vidc-music` 与 `~/Downloads/vidc`）
+- 歌词与音乐播放器：下载时自动保存 `.lrc`（有翻译时存 `.tlyric.lrc`），下载前会重新拉取一次歌词；已下载的歌曲可在播放器里点「获取歌词」补齐。音乐库提供按来源筛选、搜索和专用播放器，歌词随播放进度滚动高亮，可点击歌词跳转
 - 字幕：指定语言或全部，外挂下载
-- 自动整理：`站点/作者/日期_标题 [ID]` 目录模板，按 ID 去重，重名自动加序号
-- 媒体库：SQLite 索引、关键词搜索、站点下拉筛选、卡片 / 列表 / 文件夹 / 站点四种浏览方式、封面自动抓取或截帧并缓存、内置播放器在线播放（支持拖动进度）、定位到 Finder、删除到系统回收站、重建索引
+- 自动整理：`站点/作者/日期_标题 [ID]` 目录模板，按 ID 去重，重名自动加序号；音乐使用独立的模板 `download.music_template`
+- 视频库与音乐库：SQLite 索引分开展示，关键词搜索、站点/来源下拉筛选、卡片 / 列表 / 文件夹 / 站点四种浏览方式、封面自动抓取或截帧并缓存、内置播放器在线播放（支持拖动进度）、定位到 Finder、删除到系统回收站、重建索引
 - 网页嗅探：无头浏览器捕获页面里的 m3u8 / mp4 流，解析失败的站点也能下载
 - Cookie 管理：从 Chrome / Edge / Safari / Firefox 读取，或直接粘贴；按站点自动匹配
 - 环境诊断：ffmpeg、ffprobe、Playwright、Cookie 读取、目录权限、端口
@@ -76,7 +81,7 @@ vidc pause|resume|retry|cancel <id>
 vidc rm <id> [--delete-file]
 vidc sniff <url> [--wait 8] [--header "Referer: https://..."]
 vidc lib search "关键词" [--site bilibili]
-vidc lib rebuild                           # 扫描下载目录重建索引
+vidc lib rebuild                           # 扫描视频与音乐目录重建索引
 vidc cookies import --site bilibili --from chrome
 vidc cookies import --site bilibili --cookie "SESSDATA=xxx; bili_jct=yyy"
 vidc cookies list
@@ -91,8 +96,10 @@ vidc config set download.concurrency 4
 
 ```toml
 [download]
-dir = "~/Downloads/vidc"
+dir = "~/Downloads/vidc"                 # 视频保存目录
+music_dir = "~/Downloads/vidc-music"      # 音乐保存目录（音频自动存到这里）
 template = "{site}/{uploader}/{upload_date}_{title} [{id}]"
+music_template = "{site}/{uploader}/{upload_date}_{title} [{id}]"
 concurrency = 3            # 全局并发
 per_site_concurrency = 1   # 单站点并发，避免风控
 rate_limit = ""            # 如 "5M"
@@ -114,7 +121,7 @@ ffmpeg = ""                # 留空自动查找
 dir = "~/.config/vidc/cookies"
 ```
 
-命名模板变量：`{site}` `{uploader}` `{upload_date}` `{title}` `{id}` `{ext}` `{playlist_title}`。模板不含扩展名时自动追加。
+命名模板变量：`{site}` `{uploader}` `{upload_date}` `{title}` `{id}` `{ext}` `{playlist_title}`。模板不含扩展名时自动追加。`download.template` 用于视频，`download.music_template` 用于音乐；`{site}` 也是音乐来源文件夹名（如 `NeteaseMusic`）。
 
 ## 解析层
 
@@ -123,6 +130,8 @@ dir = "~/.config/vidc/cookies"
 1. **yt-dlp**：覆盖 YouTube、Bilibili 及上千站点，画质/字幕/播放列表开箱即用
 2. **站点适配器**：`vidc/resolve/adapters/` 下的插件。
    - `douyin`：支持 `modal_id` 分享链接和视频页，用无头浏览器抓取页面播放流；会读取页面接口里的全部清晰度（1080P / 720P / 540P …），按所选画质下载对应的完整 mp4，旧视频的分离音视频流自动合并（需 Playwright + ffmpeg）
+   - `netease`：网易云音乐单曲，通过网页接口读取歌曲信息、账号可用的全部音质（无损 FLAC / 320k / 192k / 128k）和歌词（LRC / 翻译 LRC），下载前刷新签名链接；完整歌曲需要导入网易云音乐 Cookie（站点名 `netease`，包含 `MUSIC_U`）
+   - `qqmusic`：QQ 音乐单曲（兼容 `y.qq.com/n/ryqq/songDetail/…` 和 `n/ryqq_v2/songDetail/…`），通过 `musicu.fcg` 接口读取歌曲信息、账号可用的音质（FLAC / APE / 320k MP3 / 128k MP3 / AAC）和 LRC 歌词，下载前刷新 vkey 链接；会员音质需要导入 QQ 音乐 Cookie（站点名 `qqmusic`，包含 `uin`、`qqmusic_key`）
    - `ogvideo`：从任意网页的 Open Graph / HTML5 video 标签提取视频
 3. **网页嗅探**：前两步都失败时，用无头浏览器抓取 m3u8 / mp4 直链
 
@@ -156,7 +165,7 @@ vidc/
     tasks.py         任务状态机、调度、并发、重试
     downloader.py    yt-dlp 封装、进度、暂停/续传
     organizer.py     命名模板、归档、去重
-    library.py       媒体库索引与搜索
+    library.py       视频库 / 音乐库索引与搜索
     cookies.py       Cookie 导入与存储
   resolve/
     chain.py         解析链

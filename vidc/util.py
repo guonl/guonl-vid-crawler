@@ -11,7 +11,7 @@ MEDIA_EXTS = {
     ".mp3", ".m4a", ".aac", ".flac", ".wav", ".opus", ".ogg",
 }
 AUDIO_EXTS = {".mp3", ".m4a", ".aac", ".flac", ".wav", ".opus", ".ogg"}
-SIDECAR_EXTS = {".srt", ".vtt", ".ass", ".ssa", ".json", ".jpg", ".jpeg", ".png", ".webp"}
+SIDECAR_EXTS = {".srt", ".vtt", ".ass", ".ssa", ".json", ".lrc", ".jpg", ".jpeg", ".png", ".webp"}
 
 _INVALID_FS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _WS = re.compile(r"\s+")

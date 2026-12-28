@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import importlib
 import json
 import mimetypes
 import re
@@ -17,7 +18,7 @@ from .. import __version__
 from ..config import APP_DIR, Config
 from ..core.cookies import CookieStore
 from ..core.library import Library
-from ..core.tasks import TaskManager, public_task
+from ..core.tasks import TaskManager, public_task, public_tasks
 from ..core.thumbs import clear_covers, cover_path, image_mime
 from ..core.trash import TrashError, move_to_trash
 from ..db import Database
@@ -27,14 +28,21 @@ from ..resolve.chain import resolve_url
 from ..resolve.sniffer import SniffError, sniff
 from ..resolve.ytdlp_engine import ResolveError, guess_site
 from ..tools import open_path
+from ..util import AUDIO_EXTS
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
 # Browsers only decode a subset of containers; the rest fall back to the
 # system player, so tell the UI which formats it can stream.
-BROWSER_PLAYABLE = {".mp4", ".m4v", ".webm", ".mov", ".m4a", ".mp3", ".aac", ".ogg", ".opus", ".wav"}
+BROWSER_PLAYABLE = {
+    ".mp4", ".m4v", ".webm", ".mov", ".m4a", ".mp3", ".aac", ".ogg", ".opus",
+    ".wav", ".flac",
+}
 
 _RANGE_RE = re.compile(r"bytes=(\d*)-(\d*)")
+_MUSIC_ID_RE = re.compile(r"\[([0-9A-Za-z]{6,30})\]$")
+_MUSIC_PROVIDERS = {"netease": "网易云音乐", "qqmusic": "QQ 音乐"}
+_MUSIC_SITES = {"netease": "netease", "neteasemusic": "netease", "qqmusic": "qqmusic"}
 
 
 def _media_mime(path: Path) -> str:
@@ -56,6 +64,52 @@ def _media_mime(path: Path) -> str:
         ".wav": "audio/wav",
         ".opus": "audio/opus",
     }.get(ext, "application/octet-stream")
+
+
+def _read_sidecar(path: Path, limit: int = 300_000) -> str | None:
+    try:
+        if not path.is_file():
+            return None
+        text = path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return None
+    text = text.strip("\ufeff \r\n")
+    return text[:limit] if text else None
+
+
+def _music_ref(db, item: dict, path: Path) -> dict | None:
+    """Find the music provider and song id backing a library item.
+
+    New tasks store ``meta.music`` with provider + id; older music tasks only
+    have the site and the ``... [id]`` filename suffix.
+    """
+    site = str(item.get("site") or "").strip().lower()
+    provider = _MUSIC_SITES.get(site, "")
+    task_id = item.get("task_id")
+    if task_id:
+        row = db.query_one("SELECT meta FROM tasks WHERE id = ?", (task_id,))
+        if row:
+            try:
+                meta = json.loads(row.get("meta") or "{}")
+            except (TypeError, ValueError):
+                meta = {}
+            music = meta.get("music") if isinstance(meta, dict) else None
+            if isinstance(music, dict) and music.get("id"):
+                found = str(music.get("provider") or "").strip().lower()
+                if found in _MUSIC_PROVIDERS:
+                    return {"provider": found, "id": str(music["id"])}
+                if provider:
+                    return {"provider": provider, "id": str(music["id"])}
+    if provider:
+        match = _MUSIC_ID_RE.search(path.stem)
+        if match:
+            return {"provider": provider, "id": match.group(1)}
+    return None
+
+
+def _lyrics_song_id(db, item: dict, path: Path) -> str | None:
+    ref = _music_ref(db, item, path)
+    return ref["id"] if ref else None
 
 
 def _parse_range(value: str, size: int) -> tuple[int, int] | None:
@@ -180,7 +234,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     @app.get("/api/tasks")
     def list_tasks(status: str | None = None, limit: int = 500):
         rows = db.list_tasks(status, limit=limit)
-        return {"tasks": [public_task(t) for t in rows], "stats": manager.stats()}
+        return {"tasks": public_tasks(db, rows), "stats": manager.stats()}
 
     @app.post("/api/tasks")
     def create_tasks(body: TaskCreate):
@@ -211,7 +265,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         task = db.get_task(task_id)
         if not task:
             raise HTTPException(404, "任务不存在")
-        return public_task(task)
+        return public_tasks(db, [task])[0]
 
     @app.post("/api/tasks/{task_id}/pause")
     def task_pause(task_id: str):
@@ -308,26 +362,52 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     # -------------------------------------------------------------- library
     @app.get("/api/library")
-    def library_list(q: str = "", site: str = "", limit: int = 300):
-        items = library.search(q, site, limit=limit)
-        root = cfg.download_dir
+    def library_list(q: str = "", site: str = "", limit: int = 300, kind: str = ""):
+        items = library.search(q, site, limit=limit, kind=kind)
+        video_root = cfg.download_dir
+        music_root = cfg.music_dir
         for item in items:
             path = Path(item["path"])
             item["playable"] = path.suffix.lower() in BROWSER_PLAYABLE
-            try:
-                rel = path.parent.resolve().relative_to(root)
-                item["dir"] = "" if str(rel) == "." else rel.as_posix()
-            except (ValueError, OSError):
-                item["dir"] = path.parent.name
+            roots = (music_root, video_root) if item.get("kind") == "music" else (video_root, music_root)
+            item["dir"] = path.parent.name
+            for root in roots:
+                try:
+                    rel = path.parent.resolve().relative_to(root)
+                    item["dir"] = "" if str(rel) == "." else rel.as_posix()
+                    break
+                except (ValueError, OSError):
+                    continue
         return {
             "items": items,
-            "sites": library.sites(),
+            "sites": library.sites(kind),
             "stats": library.stats(),
         }
 
     @app.post("/api/library/rebuild")
     def library_rebuild():
         return library.rebuild()
+
+    @app.get("/api/library/{media_id}")
+    def library_item(media_id: int):
+        item = library.get(media_id)
+        if not item:
+            raise HTTPException(404, "媒体不存在")
+        path = Path(item["path"])
+        item["exists"] = path.exists()
+        item["playable"] = path.suffix.lower() in BROWSER_PLAYABLE
+        video_root = cfg.download_dir
+        music_root = cfg.music_dir
+        roots = (music_root, video_root) if item.get("kind") == "music" else (video_root, music_root)
+        item["dir"] = path.parent.name
+        for root in roots:
+            try:
+                rel = path.parent.resolve().relative_to(root)
+                item["dir"] = "" if str(rel) == "." else rel.as_posix()
+                break
+            except (ValueError, OSError):
+                continue
+        return item
 
     @app.post("/api/library/{media_id}/open")
     def library_open(media_id: int, reveal: bool = False):
@@ -391,15 +471,67 @@ def create_app(config: Config | None = None) -> FastAPI:
             headers={"Cache-Control": "public, max-age=604800"},
         )
 
+    @app.get("/api/library/{media_id}/lyrics")
+    def library_lyrics(media_id: int):
+        item = library.get(media_id)
+        if not item:
+            raise HTTPException(404, "媒体不存在")
+        path = Path(item["path"])
+        return {
+            "lrc": _read_sidecar(path.with_name(path.stem + ".lrc")),
+            "translation": _read_sidecar(path.with_name(path.stem + ".tlyric.lrc")),
+        }
+
+    @app.post("/api/library/{media_id}/lyrics/fetch")
+    def library_fetch_lyrics(media_id: int):
+        item = library.get(media_id)
+        if not item:
+            raise HTTPException(404, "媒体不存在")
+        path = Path(item["path"])
+        if not path.is_file():
+            raise HTTPException(400, "音频文件不存在")
+        ref = _music_ref(db, item, path)
+        if not ref:
+            raise HTTPException(400, "这首歌没有可用的在线歌词来源")
+        try:
+            adapter = importlib.import_module(f"vidc.resolve.adapters.{ref['provider']}")
+        except Exception as exc:
+            raise HTTPException(500, f"歌词适配器加载失败：{exc}") from exc
+
+        lyrics = adapter.fresh_lyrics(ref["id"], cfg)
+        lrc = str(lyrics.get("lrc") or "").strip()
+        if not lrc:
+            label = _MUSIC_PROVIDERS.get(ref["provider"], "该平台")
+            raise HTTPException(404, f"{label}没有提供这首歌的歌词")
+        translation = str(lyrics.get("translation") or "").strip()
+        try:
+            path.with_name(path.stem + ".lrc").write_text(lrc + "\n", encoding="utf-8")
+            if translation and translation != lrc:
+                path.with_name(path.stem + ".tlyric.lrc").write_text(
+                    translation + "\n", encoding="utf-8"
+                )
+        except OSError as exc:
+            raise HTTPException(500, f"歌词写入失败：{exc}") from exc
+        return {"lrc": lrc, "translation": translation or None}
+
     @app.post("/api/library/{media_id}/trash")
     def library_trash(media_id: int):
         item = library.get(media_id)
         if not item:
             raise HTTPException(404, "媒体不存在")
+        path = Path(item["path"])
         try:
-            target = move_to_trash(Path(item["path"]))
+            target = move_to_trash(path)
         except TrashError as exc:
             raise HTTPException(400, str(exc)) from exc
+        for suffix in (".lrc", ".tlyric.lrc"):
+            sidecar = path.with_name(path.stem + suffix)
+            if not sidecar.is_file():
+                continue
+            try:
+                move_to_trash(sidecar)
+            except TrashError:
+                pass
         library.delete(media_id)
         clear_covers(media_id, thumb_dir)
         return {"ok": True, "trashed": str(target)}

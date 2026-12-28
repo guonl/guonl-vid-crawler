@@ -254,14 +254,18 @@ def info(url: str, playlist: bool = typer.Option(False, "--playlist")) -> None:
     typer.echo("可用格式:")
     seen = set()
     for item in data.get("formats") or []:
-        key = (item.get("height"), item.get("ext"))
+        if item.get("height"):
+            key = (item.get("height"), item.get("ext"))
+        else:
+            key = (item.get("id"), item.get("ext"))
         if key in seen:
             continue
         seen.add(key)
         size = human_size(item.get("filesize") or 0) if item.get("filesize") else "-"
+        detail = item.get("note") if not item.get("height") and item.get("note") else (item.get("vcodec") or "-")
         typer.echo(
             f"  {(item.get('resolution') or '-'):>6}  {item.get('ext') or '-':>4}  "
-            f"{item.get('vcodec') or '-':>12}  {size}"
+            f"{detail:>12}  {size}"
         )
 
 

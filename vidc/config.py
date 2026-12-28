@@ -20,6 +20,8 @@ DEFAULTS: dict[str, Any] = {
     "download": {
         "dir": "~/Downloads/vidc",
         "template": "{site}/{uploader}/{upload_date}_{title} [{id}]",
+        "music_dir": "~/Downloads/vidc-music",
+        "music_template": "{site}/{uploader}/{upload_date}_{title} [{id}]",
         "concurrency": 3,
         "per_site_concurrency": 1,
         "rate_limit": "",
@@ -153,6 +155,10 @@ class Config:
         return Path(os.path.expanduser(str(self.get("download.dir")))).resolve()
 
     @property
+    def music_dir(self) -> Path:
+        return Path(os.path.expanduser(str(self.get("download.music_dir")))).resolve()
+
+    @property
     def cookie_dir(self) -> Path:
         return Path(os.path.expanduser(str(self.get("cookies.dir")))).resolve()
 
@@ -171,6 +177,10 @@ class Config:
     @property
     def template(self) -> str:
         return str(self.get("download.template") or DEFAULTS["download"]["template"])
+
+    @property
+    def music_template(self) -> str:
+        return str(self.get("download.music_template") or DEFAULTS["download"]["music_template"])
 
     @property
     def server_host(self) -> str:

@@ -20,10 +20,27 @@ from .organizer import cleanup_staging, place
 
 ACTIVE = ("DOWNLOADING", "MERGING", "RESOLVING")
 FINISHED = ("COMPLETED", "FAILED", "CANCELED", "NEED_LOGIN")
+MUSIC_LEVELS = {"lossless", "exhigh", "higher", "standard"}
 
 
 def new_id() -> str:
     return uuid.uuid4().hex[:12]
+
+
+def task_kind(task: dict, meta: dict | None = None) -> str:
+    """Classify a task as 'video' or 'music'."""
+    raw = str(task.get("kind") or "").strip().lower()
+    if raw in ("video", "music"):
+        return raw
+    if meta is None:
+        meta = json_loads(task.get("meta"), {})
+    if isinstance(meta, dict) and meta.get("music"):
+        return "music"
+    if task.get("audio_only"):
+        return "music"
+    if str(task.get("format_selector") or "").strip().lower() in MUSIC_LEVELS:
+        return "music"
+    return "video"
 
 
 class TaskManager:
@@ -138,6 +155,7 @@ class TaskManager:
                     results.append({
                         "url": url, "ok": True, "skipped": False,
                         "title": "直接视频流", "task_ids": [task_id], "count": 1,
+                        "kind": "video",
                     })
                 else:
                     results.append({
@@ -177,7 +195,7 @@ class TaskManager:
                     results.append({
                         "url": url, "ok": True, "skipped": False,
                         "title": info.get("title") or "播放列表",
-                        "task_ids": ids, "count": len(ids),
+                        "task_ids": ids, "count": len(ids), "kind": "video",
                     })
                     continue
                 results.append({
@@ -193,6 +211,8 @@ class TaskManager:
             task_meta: dict = {"http_headers": meta_headers}
             if info_meta.get("dash"):
                 task_meta["dash"] = info_meta["dash"]
+            if info_meta.get("music"):
+                task_meta["music"] = info_meta["music"]
             task_id = self._create_task(
                 url,
                 fmt=fmt, audio_only=audio_only, container=container,
@@ -207,6 +227,10 @@ class TaskManager:
             results.append({
                 "url": url, "ok": True, "skipped": False,
                 "title": info.get("title") or "", "task_ids": [task_id], "count": 1,
+                "kind": task_kind(
+                    {"audio_only": audio_only, "format_selector": "audio" if audio_only else fmt},
+                    task_meta,
+                ),
             })
         return results
 
@@ -536,7 +560,7 @@ class TaskManager:
         }
 
     def snapshot(self, limit: int = 300) -> dict:
-        tasks = [public_task(t) for t in self.db.list_tasks(limit=limit)]
+        tasks = public_tasks(self.db, self.db.list_tasks(limit=limit))
         return {
             "tasks": tasks,
             "stats": self.stats(),
@@ -545,17 +569,41 @@ class TaskManager:
         }
 
     def _inside_download_dir(self, path: Path) -> bool:
-        try:
-            path.resolve().relative_to(self.config.download_dir)
-            return True
-        except ValueError:
-            return False
+        for root in (self.config.download_dir, self.config.music_dir):
+            try:
+                path.resolve().relative_to(root)
+                return True
+            except ValueError:
+                continue
+        return False
 
 
 def public_task(task: dict) -> dict:
     out = dict(task)
     out["subs"] = json_loads(out.get("subs"), [])
     meta = json_loads(out.get("meta"), {})
+    out["kind"] = task_kind(out, meta)
     out["meta"] = {"webpage_url": meta.get("webpage_url", "")}
     out["note"] = out.pop("log", "")
+    return out
+
+
+def public_tasks(db, tasks: list[dict]) -> list[dict]:
+    """Serialize tasks and attach the library media id backing each file."""
+    rows = db.query("SELECT id, task_id, path FROM media")
+    by_path = {str(row["path"]): row["id"] for row in rows}
+    by_task: dict[str, int] = {}
+    for row in rows:
+        task_id = str(row["task_id"] or "")
+        if task_id and task_id not in by_task:
+            by_task[task_id] = row["id"]
+    out = []
+    for task in tasks:
+        pub = public_task(task)
+        pub["media_id"] = (
+            by_path.get(str(task.get("output_path") or ""))
+            or by_task.get(str(task.get("id") or ""))
+            or 0
+        )
+        out.append(pub)
     return out

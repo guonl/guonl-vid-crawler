@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import re
 import subprocess
 import threading
@@ -19,6 +20,7 @@ from .cookies import CookieStore
 from .organizer import cleanup_staging, pick_media_file
 
 AUDIO_CODECS = {"mp3", "m4a", "aac", "flac", "wav", "opus", "ogg"}
+VIDEO_CONTAINERS = {"mp4", "mkv", "webm", "mov", "flv"}
 
 
 class DownloadPaused(Exception):
@@ -343,6 +345,187 @@ class Downloader:
             path=out, info=self._dash_info(task, dash, out), size=out.stat().st_size,
         )
 
+    def _download_music(
+        self, task: dict, music: dict, control: Control, on_progress, on_stage,
+    ) -> DownloadResult:
+        """Download an audio stream (QQ Music / NetEase) at the chosen quality."""
+        staging = Path(task["staging_dir"])
+        chosen = _select_music_variant(
+            music.get("variants") or [], task.get("format_selector")
+        )
+        if not chosen:
+            raise DownloadError("没有可用的音频流，请重新解析该歌曲")
+        headers = dict((task.get("meta") or {}).get("http_headers") or {})
+        provider = str(music.get("provider") or "")
+        adapter = _music_adapter(provider)
+        if adapter and music.get("id"):
+            # Signed play URLs (NetEase, QQ Music vkeys) expire; ask the
+            # adapter for the current streams right before downloading. This
+            # also picks up qualities unlocked after the task was created
+            # (for example right after importing a VIP cookie).
+            fresh: list[dict] = []
+            try:
+                getter = getattr(adapter, "fresh_variants", None)
+                if getter:
+                    fresh = getter(str(music["id"]), self.config) or []
+                else:
+                    item = adapter.fresh_variant(
+                        str(music["id"]), str(chosen.get("level") or ""), self.config
+                    )
+                    fresh = [item] if item else []
+            except Exception:
+                fresh = []
+            if fresh:
+                picked = _select_music_variant(fresh, task.get("format_selector"))
+                if picked and picked.get("url"):
+                    chosen = picked
+        url = str(chosen.get("url") or "")
+        ext = str(chosen.get("ext") or "mp3").lower().lstrip(".") or "mp3"
+        output_id = str(music.get("id") or task["id"])
+        out = staging / f"{output_id}.{ext}"
+        total = int(chosen.get("size") or 0) or _probe_stream_size(url, headers)
+        last = {"t": time.time(), "b": 0.0}
+
+        def progress(done: int, hint: int) -> None:
+            total_all = total or hint
+            now = time.time()
+            if now - last["t"] < 0.4 and done < total_all:
+                return
+            speed = (done - last["b"]) / max(now - last["t"], 0.001)
+            last["t"], last["b"] = now, done
+            on_progress({
+                "downloaded_bytes": done,
+                "total_bytes": total_all,
+                "progress": round(min(done / total_all * 100, 99.9), 2) if total_all else 0,
+                "speed": speed,
+                "eta": int((total_all - done) / speed) if speed > 0 else 0,
+            })
+
+        try:
+            _stream_to_file(url, out, headers, control, progress)
+        except (DownloadCancelled, DownloadPaused):
+            raise
+        except httpx.HTTPStatusError as exc:
+            _unlink(out)
+            status = exc.response.status_code
+            raise DownloadError(f"音频下载失败（HTTP {status}），链接可能已过期，请重试") from exc
+        except httpx.HTTPError as exc:
+            raise DownloadError(f"音频下载失败：{exc}") from exc
+        if not out.exists() or out.stat().st_size <= 0:
+            raise DownloadError("音频文件为空，请重试")
+        on_stage("MERGING")
+        out = self._tag_music(out, music, headers, staging)
+        lyrics_music = music
+        lyrics = music.get("lyrics")
+        has_lrc = isinstance(lyrics, dict) and bool(str(lyrics.get("lrc") or "").strip())
+        if not has_lrc and adapter and music.get("id"):
+            # Older tasks or a transient resolve failure may not carry lyrics.
+            try:
+                found = adapter.fresh_lyrics(str(music["id"]), self.config)
+            except Exception:
+                found = {}
+            if found.get("lrc"):
+                lyrics_music = {**music, "lyrics": found}
+        self._write_lyrics(out, lyrics_music)
+
+        extractor = _PROVIDER_EXTRACTORS.get(provider) or task.get("site") or "Music"
+        info = {
+            "id": output_id,
+            "title": music.get("title") or task.get("title") or out.stem,
+            "uploader": music.get("artists") or task.get("uploader") or "",
+            "extractor_key": extractor,
+            "upload_date": music.get("upload_date") or "",
+            "duration": music.get("duration") or task.get("duration") or 0,
+            "album": music.get("album") or "",
+            "thumbnail": music.get("cover") or task.get("thumbnail") or "",
+        }
+        return DownloadResult(path=out, info=info, size=out.stat().st_size)
+
+    @staticmethod
+    def _write_lyrics(path: Path, music: dict) -> None:
+        lyrics = music.get("lyrics")
+        if not isinstance(lyrics, dict):
+            return
+        lrc = str(lyrics.get("lrc") or "").strip()
+        translation = str(lyrics.get("translation") or "").strip()
+        if not lrc:
+            return
+        stem = path.stem
+        try:
+            (path.parent / f"{stem}.lrc").write_text(lrc + "\n", encoding="utf-8")
+            if translation and translation != lrc:
+                (path.parent / f"{stem}.tlyric.lrc").write_text(
+                    translation + "\n", encoding="utf-8"
+                )
+        except OSError:
+            pass
+
+    def _tag_music(
+        self, path: Path, music: dict, headers: dict, staging: Path
+    ) -> Path:
+        """Embed title / artist / album / cover into the audio file when possible."""
+        ffmpeg = self._ffmpeg()
+        want_meta = bool(self.config.get("format.embed_metadata", True))
+        want_cover = bool(self.config.get("format.embed_thumbnail", True))
+        if not ffmpeg or (not want_meta and not want_cover):
+            return path
+        cover_path = None
+        cover = str(music.get("cover") or "")
+        if want_cover and cover:
+            try:
+                with httpx.Client(headers=headers, timeout=20, follow_redirects=True) as client:
+                    resp = client.get(cover)
+                    resp.raise_for_status()
+                    cover_path = staging / "music-cover.jpg"
+                    cover_path.write_bytes(resp.content)
+            except Exception:
+                cover_path = None
+        tagged = staging / f"tagged{path.suffix}"
+
+        def build(with_cover: bool) -> list[str]:
+            args = [ffmpeg, "-y", "-v", "error", "-i", str(path)]
+            if with_cover and cover_path:
+                args += ["-i", str(cover_path), "-map", "0:a", "-map", "1:v", "-c", "copy"]
+                if path.suffix.lower() == ".mp3":
+                    args += [
+                        "-id3v2_version", "3",
+                        "-metadata:s:v", "title=Album cover",
+                        "-metadata:s:v", "comment=Cover (front)",
+                    ]
+                else:
+                    args += ["-disposition:v:0", "attached_pic"]
+            else:
+                args += ["-map", "0", "-c", "copy"]
+            if want_meta:
+                for key, value in (
+                    ("title", str(music.get("title") or "")),
+                    ("artist", str(music.get("artists") or "")),
+                    ("album", str(music.get("album") or "")),
+                ):
+                    if value:
+                        args += ["-metadata", f"{key}={value}"]
+            args.append(str(tagged))
+            return args
+
+        attempts = [True, False] if cover_path else [False]
+        for with_cover in attempts:
+            try:
+                _unlink(tagged)
+                _run_ffmpeg(build(with_cover))
+            except Exception:
+                continue
+            if tagged.exists() and tagged.stat().st_size > 0:
+                try:
+                    path.unlink()
+                    tagged.replace(path)
+                except OSError:
+                    pass
+                break
+        _unlink(tagged)
+        if cover_path:
+            _unlink(cover_path)
+        return path
+
     # -------------------------------------------------------------- download
     def download(
         self,
@@ -356,6 +539,9 @@ class Downloader:
         logger = _Logger()
 
         meta = task.get("meta") if isinstance(task.get("meta"), dict) else {}
+        music = meta.get("music") if meta else None
+        if music and music.get("variants"):
+            return self._download_music(task, music, control, on_progress, on_stage)
         dash = meta.get("dash") if meta else None
         if dash and dash.get("video"):
             return self._download_dash(task, dash, control, on_progress, on_stage)
@@ -384,7 +570,7 @@ class Downloader:
                 "preferredquality": "0",
             })
         else:
-            opts["merge_output_format"] = container
+            opts["merge_output_format"] = container if container in VIDEO_CONTAINERS else "mp4"
 
         if subs:
             opts.update({
@@ -458,6 +644,41 @@ class Downloader:
         return DownloadResult(
             path=path, info=info, size=size, warning="; ".join(warnings)
         )
+
+
+_MUSIC_LEVELS = ("lossless", "exhigh", "higher", "standard")
+_PROVIDER_EXTRACTORS = {"netease": "NeteaseMusic", "qqmusic": "QQMusic"}
+
+
+def _music_adapter(provider: str):
+    """Return the resolve adapter that can refresh signed URLs for a provider."""
+    if provider not in _PROVIDER_EXTRACTORS:
+        return None
+    try:
+        return importlib.import_module(f"vidc.resolve.adapters.{provider}")
+    except Exception:
+        return None
+
+
+def _select_music_variant(variants: list[dict], preset: str | None = None) -> dict | None:
+    """Pick a music quality: exact level first, else the closest lower level."""
+    order = {level: index for index, level in enumerate(_MUSIC_LEVELS)}
+    items = [
+        v for v in variants
+        if isinstance(v, dict) and v.get("url") and v.get("level") in order
+    ]
+    if not items:
+        return None
+    items.sort(key=lambda v: (order[v["level"]], -int(v.get("br") or 0)))
+    label = (preset or "").strip().lower()
+    if label in order:
+        wanted = order[label]
+        for item in items:
+            if order[item["level"]] >= wanted:
+                return item
+        return items[-1]
+    # "best" / "1080p" / "audio" / ... all mean the highest available quality.
+    return items[0]
 
 
 def _select_variant(

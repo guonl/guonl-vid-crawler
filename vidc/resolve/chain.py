@@ -3,6 +3,7 @@ from __future__ import annotations
 from ..config import Config
 from ..core.cookies import CookieStore
 from . import adapters
+from .adapters import netease, qqmusic
 from .ytdlp_engine import ResolveError, resolve as resolve_ytdlp
 
 
@@ -25,6 +26,29 @@ def resolve_url(
         from .adapters.douyin import canonical_url
 
         url = canonical_url(url)
+
+    # Music pages are JS-driven and yt-dlp's extractors either only return a
+    # short trial clip (NetEase) or miss the current song page layout (QQ
+    # Music's /n/ryqq_v2 pages), so let the dedicated music adapters go first.
+    if netease.matches_url(url):
+        try:
+            result = netease.resolve(url, config)
+        except ResolveError:
+            raise
+        except Exception as exc:
+            raise ResolveError(f"网易云音乐解析失败：{type(exc).__name__}: {exc}") from exc
+        if result:
+            return result
+
+    if qqmusic.matches_url(url):
+        try:
+            result = qqmusic.resolve(url, config)
+        except ResolveError:
+            raise
+        except Exception as exc:
+            raise ResolveError(f"QQ 音乐解析失败：{type(exc).__name__}: {exc}") from exc
+        if result:
+            return result
 
     errors: list[str] = []
     try:
