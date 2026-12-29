@@ -25,7 +25,7 @@ const PAGE_TITLES = {
 };
 
 const PAGE_SUBTITLES = {
-  new: "视频下载与音乐下载分开，各自配置参数",
+  new: "粘贴链接，选择格式，批量加入下载队列。",
   tasks: "视频任务与音乐任务分开查看，支持暂停、重试与断点续传",
   library: "已下载的视频，可以直接在页面里播放",
   music: "已下载的音乐、同步歌词与专用播放器",
@@ -231,7 +231,11 @@ function showPage(page) {
   $("#page-sub").textContent = PAGE_SUBTITLES[page] || "";
   if (page === "tasks") renderTasks();
   if (page === "library") loadLibrary();
-  if (page === "music") loadMusic();
+  if (page === "music") {
+    window.scrollTo(0, 0);
+    loadMusic();
+    updateActiveLyric(true);
+  }
   if (page === "new") loadNewPageInfo();
   if (page === "settings") loadSettings();
   if (page === "manual") updateManualToc();
@@ -681,8 +685,8 @@ $$("[data-bulk]").forEach((button) => {
 
 /* ---------------------------------------------------------------- new page */
 const DOWNLOAD_DESC = {
-  video: "支持 YouTube、Bilibili、抖音等视频站点和播放列表，保存到视频目录。",
-  music: "支持网易云音乐、QQ 音乐单曲，按所选音质下载并自动保存歌词，单独保存到音乐目录。",
+  video: "支持 YouTube、Bilibili、抖音等站点及播放列表",
+  music: "支持网易云音乐、QQ 音乐单曲，自动保存歌词",
 };
 
 async function loadNewPageInfo() {
@@ -714,6 +718,22 @@ function setDownloadKind(kind) {
 $("#download-kind").addEventListener("click", (event) => {
   const btn = event.target.closest("button[data-kind]");
   if (btn) setDownloadKind(btn.dataset.kind);
+});
+
+$$("#page-new .paste").forEach((button) => {
+  button.addEventListener("click", async () => {
+    const input = document.getElementById(button.dataset.input);
+    input.focus();
+    try {
+      const links = (await navigator.clipboard.readText()).trim();
+      if (!links) return toast("剪贴板为空", "warn");
+      input.value = [input.value.trimEnd(), links].filter(Boolean).join("\n");
+      input.scrollTop = input.scrollHeight;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    } catch {
+      toast("无法读取剪贴板，请在输入框中手动粘贴", "warn");
+    }
+  });
 });
 
 function currentOptions() {
@@ -1523,7 +1543,7 @@ function playMusic(item, options = {}) {
   }
   syncPlayState();
   if (window.matchMedia && window.matchMedia("(max-width: 1180px)").matches) {
-    $("#music-player").scrollIntoView({ behavior: "smooth", block: "start" });
+    $("#music-player").scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 }
 
@@ -1688,7 +1708,7 @@ try {
     musicVolume.value = String(savedVolume);
   }
 } catch (_) {}
-musicAudio.volume = Math.min(100, Math.max(0, Number(musicVolume.value) || 90)) / 100;
+musicAudio.volume = musicVolume.valueAsNumber / 100;
 setRangeFill(musicVolume);
 setRangeFill(musicSeek);
 
@@ -1760,6 +1780,11 @@ $("#mp-lyrics").addEventListener("click", async (event) => {
 /* ----------------------------------------------------------------- player */
 const AUDIO_EXTS = new Set(["mp3", "m4a", "aac", "wav", "opus", "ogg", "flac"]);
 
+const playerSpeed = $("#player-speed");
+playerSpeed.addEventListener("change", () => {
+  $("#player .player-stage > :not(.hidden)").playbackRate = Number(playerSpeed.value);
+});
+
 function openPlayer(item) {
   const overlay = $("#player");
   const video = $("#player-video");
@@ -1776,8 +1801,9 @@ function openPlayer(item) {
   other.classList.add("hidden");
   element.classList.remove("hidden");
 
-  $("#player-title").textContent = item.title || "未命名";
-  $("#player-meta").textContent = [item.site, fmtSize(item.size), fmtDuration(item.duration)]
+  const title = $("#player-title");
+  title.title = title.textContent = item.title || "未命名";
+  $("#player-meta").textContent = [sourceLabel(item.site), item.format?.toUpperCase(), fmtSize(item.size), fmtDuration(item.duration)]
     .filter(Boolean).join(" · ");
 
   const hint = $("#player-hint");
@@ -1793,6 +1819,7 @@ function openPlayer(item) {
   overlay.classList.remove("hidden");
   document.body.classList.add("playing");
   element.src = `/api/library/${item.id}/stream`;
+  element.playbackRate = Number(playerSpeed.value);
   const promise = element.play();
   if (promise && promise.catch) promise.catch(() => {});
   $("#player-close").focus();
@@ -1834,8 +1861,19 @@ $("#player-open").addEventListener("click", async () => {
   }
 });
 
-$("#player-video").addEventListener("error", showPlayerError);
-$("#player-audio").addEventListener("error", showPlayerError);
+for (const media of [$("#player-video"), $("#player-audio")]) {
+  media.addEventListener("error", showPlayerError);
+  media.addEventListener("play", () => musicAudio.pause());
+  media.addEventListener("ratechange", () => {
+    if (!media.classList.contains("hidden") && media.hasAttribute("src")) {
+      const speed = String(media.playbackRate);
+      if (![...playerSpeed.options].some(option => option.value === speed)) {
+        playerSpeed.add(new Option(speed + "×", speed));
+      }
+      playerSpeed.value = speed;
+    }
+  });
+}
 
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;

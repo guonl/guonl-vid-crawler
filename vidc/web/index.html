@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>vidc · 视频与音乐下载器</title>
-<meta name="theme-color" content="#f3f5f9">
+<meta name="theme-color" content="#f5f7fb">
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <link rel="icon" type="image/png" sizes="64x64" href="/static/favicon.png">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
@@ -31,10 +31,9 @@
 <div class="app">
   <header class="appbar">
     <div class="appbar-brand">
-      <div class="logo">v</div>
+      <div class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8v5m4-9v12m5-9v13m5-16v12m4-8v5"/></svg></div>
       <div class="brand-text">
         <strong>vidc</strong>
-        <small>本地视频音乐下载器</small>
       </div>
     </div>
     <div class="appbar-main">
@@ -46,7 +45,7 @@
     <div class="appbar-actions">
       <div class="conn"><span id="conn-dot" class="dot"></span><span id="conn-text">连接中</span></div>
       <div class="theme-picker" id="theme-picker">
-        <button type="button" class="theme-trigger" id="theme-trigger"
+        <button type="button" class="theme-trigger" id="theme-trigger" aria-label="切换主题"
                 aria-haspopup="listbox" aria-expanded="false" title="切换主题">
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="8.5"></circle>
@@ -118,93 +117,102 @@
         <h1 id="page-title">新建下载</h1>
         <p id="page-sub" class="page-sub"></p>
       </div>
+      <svg class="wave" viewBox="0 0 240 56" aria-hidden="true">
+        <path d="M2 28v1m6-3v4m6-6v8m6-6v4m6-7v10m6-14v18m6-12v6m6-9v12m6-18v24m6-28v32m6-24v16m6-11v6m6-7v8m6-15v22m6-32v42m6-46v50m6-41v32m6-26v20m6-15v10m6-8v6m6-10v14m6-18v22m6-17v12m6-10v8m6-13v18m6-26v34m6-37v40m6-32v24m6-19v14m6-10v6m6-8v10m6-17v24m6-21v18m6-13v8m6-7v6m6-10v14m6-12v10m6-8v6m6-5v4m6-3v1"/>
+      </svg>
     </header>
 
     <!-- 新建下载 -->
     <section id="page-new" class="page active">
       <div class="download-head">
         <div class="download-tabs segmented" id="download-kind" role="tablist" aria-label="下载类型">
-          <button type="button" class="active" data-kind="video" role="tab" aria-selected="true">视频下载</button>
-          <button type="button" data-kind="music" role="tab" aria-selected="false">音乐下载</button>
+          <button type="button" class="active" data-kind="video" role="tab" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h10v14H3V5h2m10 5 6-4v12l-6-4"/></svg>视频下载</button>
+          <button type="button" data-kind="music" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17V6l11-2v11M9 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0m11-2a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>音乐下载</button>
         </div>
         <p id="download-desc" class="download-desc"></p>
       </div>
 
       <div id="download-video" class="download-pane">
-        <div class="panel">
-          <textarea id="urls" spellcheck="false"
-            placeholder="每行一个视频链接，支持 YouTube、Bilibili、抖音、快手、小红书、微博、播放列表……&#10;&#10;https://www.bilibili.com/video/BV…"></textarea>
-          <div class="row">
-            <button id="btn-resolve" class="btn ghost">解析预览</button>
-            <button id="btn-add" class="btn primary">加入视频下载队列</button>
-            <span id="add-hint" class="hint"></span>
+        <div class="composer">
+          <div class="link-heading">
+            <label for="urls">视频链接</label>
+            <button class="paste" type="button" data-input="urls"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H5v16h14V5h-3M9 3h6v4H9zM9 12h6m-6 4h4"/></svg>粘贴链接</button>
           </div>
-        </div>
-
-        <div class="panel options">
-          <label class="field">
-            <span>画质</span>
-            <select id="opt-format">
-              <option value="best">最高画质</option>
-              <option value="2160p">2160p / 4K</option>
-              <option value="1080p" selected>1080p</option>
-              <option value="720p">720p</option>
-              <option value="480p">480p</option>
-              <option value="audio">仅音频</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>容器</span>
-            <select id="opt-container">
-              <option value="mp4">mp4</option>
-              <option value="mkv">mkv</option>
-              <option value="mp3">mp3</option>
-              <option value="m4a">m4a</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>字幕</span>
-            <input id="opt-subs" placeholder="zh,en 或 all（留空不下）">
-          </label>
-          <label class="field">
-            <span>保存目录</span>
-            <input id="opt-dir" placeholder="使用默认视频目录">
-          </label>
-          <label class="check">
-            <input type="checkbox" id="opt-audio"> 仅下载音频
-          </label>
-          <label class="check">
-            <input type="checkbox" id="opt-expand" checked> 展开播放列表
-          </label>
+          <textarea id="urls" spellcheck="false" placeholder="在这里粘贴视频链接，每行一个"></textarea>
+          <div class="options">
+            <label class="field">
+              <span>画质</span>
+              <select id="opt-format">
+                <option value="best">最高画质</option>
+                <option value="2160p">2160p / 4K</option>
+                <option value="1080p" selected>1080p</option>
+                <option value="720p">720p</option>
+                <option value="480p">480p</option>
+                <option value="audio">仅音频</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>封装格式</span>
+              <select id="opt-container">
+                <option value="mp4">mp4</option>
+                <option value="mkv">mkv</option>
+                <option value="mp3">mp3</option>
+                <option value="m4a">m4a</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>字幕（选填）</span>
+              <input id="opt-subs" placeholder="zh,en 或 all">
+            </label>
+            <label class="field">
+              <span>保存目录</span>
+              <input id="opt-dir" placeholder="使用默认视频目录">
+            </label>
+            <div class="download-checks">
+              <label class="check">
+                <input type="checkbox" id="opt-audio"> 仅下载音频
+              </label>
+              <label class="check">
+                <input type="checkbox" id="opt-expand" checked> 展开播放列表
+              </label>
+            </div>
+          </div>
+          <div class="download-actions">
+            <span id="add-hint" class="hint" role="status"></span>
+            <button id="btn-resolve" class="btn ghost"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12-3 22 12 12 27 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>解析预览</button>
+            <button id="btn-add" class="btn primary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>加入下载队列</button>
+          </div>
         </div>
 
         <div id="preview" class="preview"></div>
       </div>
 
       <div id="download-music" class="download-pane hidden">
-        <div class="panel">
-          <textarea id="music-urls" spellcheck="false"
-            placeholder="每行一个音乐链接，支持网易云音乐、QQ 音乐单曲……&#10;&#10;https://music.163.com/#/song?id=1417849873&#10;https://y.qq.com/n/ryqq_v2/songDetail/001HNiTl2PL9SL"></textarea>
-          <div class="row">
-            <button id="btn-music-resolve" class="btn ghost">解析预览</button>
-            <button id="btn-music-add" class="btn primary">加入音乐下载队列</button>
-            <span id="music-add-hint" class="hint"></span>
+        <div class="composer">
+          <div class="link-heading">
+            <label for="music-urls">音乐链接</label>
+            <button class="paste" type="button" data-input="music-urls"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H5v16h14V5h-3M9 3h6v4H9zM9 12h6m-6 4h4"/></svg>粘贴链接</button>
           </div>
-        </div>
-
-        <div class="panel options">
-          <label class="field">
-            <span>音质</span>
-            <select id="music-quality">
-              <option value="lossless" selected>最高音质（优先无损 FLAC）</option>
-              <option value="exhigh">320k MP3</option>
-              <option value="higher">192k（MP3 / OGG）</option>
-              <option value="standard">128k MP3</option>
-            </select>
-          </label>
-          <div class="field">
-            <span>保存位置</span>
-            <div id="music-dir-hint" class="field-note">音乐单独保存到音乐目录，按来源和歌手归档</div>
+          <textarea id="music-urls" spellcheck="false" placeholder="在这里粘贴音乐链接，每行一个"></textarea>
+          <div class="options">
+            <label class="field">
+              <span>音质</span>
+              <select id="music-quality">
+                <option value="lossless" selected>最高音质（优先无损 FLAC）</option>
+                <option value="exhigh">320k MP3</option>
+                <option value="higher">192k（MP3 / OGG）</option>
+                <option value="standard">128k MP3</option>
+              </select>
+            </label>
+            <div class="field">
+              <span>保存位置</span>
+              <div id="music-dir-hint" class="field-note">音乐单独保存到音乐目录，按来源和歌手归档</div>
+            </div>
+          </div>
+          <div class="download-actions">
+            <span id="music-add-hint" class="hint" role="status"></span>
+            <button id="btn-music-resolve" class="btn ghost"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12-3 22 12 12 27 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>解析预览</button>
+            <button id="btn-music-add" class="btn primary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>加入下载队列</button>
           </div>
         </div>
 
@@ -298,7 +306,7 @@
             <div class="mp-meta">
               <div class="mp-head">
                 <strong id="mp-title">未在播放</strong>
-                <span id="mp-artist" class="muted">从左侧列表选择一首歌</span>
+                <span id="mp-artist" class="muted">从歌曲列表选择一首歌</span>
               </div>
               <div class="mp-tags">
                 <span id="mp-source" class="pill hidden"></span>
@@ -611,7 +619,6 @@ vidc doctor                                # 环境诊断</pre>
       </div>
     </section>
   </main>
-</div>
 
 <footer class="site-footer">
   <a class="footer-link" href="https://github.com/guonl/guonl-vid-crawler" target="_blank" rel="noopener noreferrer">
@@ -621,6 +628,7 @@ vidc doctor                                # 环境诊断</pre>
   <span class="footer-sep" aria-hidden="true">·</span>
   <p class="footer-copy">© <span id="footer-year">2026</span> guonl. 保留所有权利.</p>
 </footer>
+</div>
 
 <!-- 内置播放器 -->
 <div id="player" class="player hidden" role="dialog" aria-modal="true" aria-label="内置播放器">
@@ -631,8 +639,21 @@ vidc doctor                                # 环境诊断</pre>
         <span id="player-meta" class="muted"></span>
       </div>
       <div class="player-tools">
-        <button id="player-open" class="btn tiny ghost">系统播放器打开</button>
-        <button id="player-close" class="btn tiny ghost" aria-label="关闭播放器">关闭</button>
+        <select id="player-speed" aria-label="播放速度" title="播放速度">
+          <option value="0.5">0.5×</option>
+          <option value="0.75">0.75×</option>
+          <option value="1" selected>1×</option>
+          <option value="1.25">1.25×</option>
+          <option value="1.5">1.5×</option>
+          <option value="2">2×</option>
+        </select>
+        <button id="player-open" aria-label="系统播放器打开" title="系统播放器打开">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4 10 14M10 5H5v14h14v-5"/></svg>
+          <span>系统播放器</span>
+        </button>
+        <button id="player-close" aria-label="关闭播放器" title="关闭播放器 (Esc)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
       </div>
     </header>
     <div class="player-stage">
