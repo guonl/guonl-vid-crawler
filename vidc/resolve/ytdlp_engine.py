@@ -35,6 +35,20 @@ class ResolveError(RuntimeError):
     pass
 
 
+class YouTubeLoginRequired(ResolveError):
+    pass
+
+
+def youtube_login_hint(message: str) -> str:
+    low = message.lower()
+    if "[youtube]" in low and "sign in to confirm" in low:
+        return (
+            "YouTube 要求验证登录。请在浏览器中登录 YouTube，确认能播放该视频，"
+            "再到「设置 → Cookie 管理」重新导入 youtube 站点的 Cookie 后重试。"
+        )
+    return ""
+
+
 def guess_site(url: str) -> str:
     try:
         host = (urlparse(url).hostname or "").lower()
@@ -46,11 +60,17 @@ def guess_site(url: str) -> str:
     return ""
 
 
+def ytdlp_runtime_options() -> dict:
+    # yt-dlp only enables Deno by default. It detects installed, compatible runtimes.
+    return {"js_runtimes": {"deno": {}, "node": {}}, "color": "never"}
+
+
 def resolve(url: str, config: Config, playlist: bool = False, headers: dict | None = None) -> dict:
     """Resolve a URL into a normalized MediaInfo dict using yt-dlp."""
     cookie_store = CookieStore(config)
     cookies = cookie_store.file_for(guess_site(url))
     opts = {
+        **ytdlp_runtime_options(),
         "quiet": True,
         "no_warnings": True,
         "skip_download": True,
@@ -74,6 +94,9 @@ def resolve(url: str, config: Config, playlist: bool = False, headers: dict | No
         with YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
     except DownloadError as exc:
+        hint = youtube_login_hint(str(exc))
+        if hint:
+            raise YouTubeLoginRequired(hint) from exc
         raise ResolveError(clean_error(str(exc))) from exc
     except Exception as exc:
         raise ResolveError(f"{type(exc).__name__}: {exc}") from exc

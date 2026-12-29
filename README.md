@@ -41,6 +41,8 @@ python3 -m venv .venv
 .venv/bin/pip install -e .
 ```
 
+解析 YouTube 视频时，请确保启动 vidc 的环境能找到 Deno 或 Node.js（推荐 Node.js 24）。项目通过 `yt-dlp[default]` 安装配套的 EJS 组件。已有环境更新后请重新执行上面的安装命令并重启服务。
+
 可选：启用网页嗅探
 
 ```bash

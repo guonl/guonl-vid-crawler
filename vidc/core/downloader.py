@@ -14,6 +14,7 @@ from yt_dlp import YoutubeDL
 from yt_dlp.utils import DownloadError
 
 from ..config import Config
+from ..resolve.ytdlp_engine import youtube_login_hint, ytdlp_runtime_options
 from ..tools import find_ffmpeg, find_ffprobe
 from ..util import human_size, json_loads
 from .cookies import CookieStore
@@ -126,6 +127,7 @@ class Downloader:
 
     def _base_opts(self, task: dict, logger: _Logger) -> dict[str, Any]:
         opts: dict[str, Any] = {
+            **ytdlp_runtime_options(),
             "quiet": True,
             "no_warnings": True,
             "noprogress": True,
@@ -160,6 +162,7 @@ class Downloader:
     def probe(self, url: str) -> dict[str, Any]:
         """Quick metadata probe used before downloading sniffed streams."""
         opts = {
+            **ytdlp_runtime_options(),
             "quiet": True,
             "no_warnings": True,
             "skip_download": True,
@@ -854,6 +857,9 @@ def _make_pp_hook(control: Control, on_stage):
 
 
 def _clean_error(message: str, logger: _Logger) -> str:
+    hint = youtube_login_hint(message)
+    if hint:
+        return hint
     text = re.sub(r"^\s*ERROR:\s*", "", message).strip()
     lines: list[str] = []
     for line in text.splitlines():

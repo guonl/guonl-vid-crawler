@@ -4,7 +4,7 @@ from ..config import Config
 from ..core.cookies import CookieStore
 from . import adapters
 from .adapters import netease, qqmusic
-from .ytdlp_engine import ResolveError, resolve as resolve_ytdlp
+from .ytdlp_engine import ResolveError, YouTubeLoginRequired, resolve as resolve_ytdlp
 
 
 def resolve_url(
@@ -53,6 +53,8 @@ def resolve_url(
     errors: list[str] = []
     try:
         return resolve_ytdlp(url, config, playlist=playlist, headers=headers)
+    except YouTubeLoginRequired:
+        raise
     except ResolveError as exc:
         errors.append(str(exc))
 

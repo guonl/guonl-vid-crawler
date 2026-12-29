@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Local video downloader with web UI and CLI"
 requires-python = ">=3.10"
 dependencies = [
-    "yt-dlp>=2024.1.1",
+    "yt-dlp[default]>=2025.11.12",
     "fastapi>=0.110",
     "uvicorn[standard]>=0.27",
     "typer>=0.9",
